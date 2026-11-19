@@ -21,6 +21,7 @@ extern "C"
 #include "shexreg.h"
 }
 #include "salshlib.h"
+#include "darkmode.h"
 #include "zip.h"
 #include "common/text/CaseFolding.h"
 #include "common/unicode/PanelPathPolicy.h"
@@ -37,6 +38,83 @@ GUID GUID_IO_LockVolume = {0x50708874, 0xC9AF, 0x11D1, 0x8F, 0xEF, 0x00, 0xA0, 0
 //  lock a volume.  There is no additional data.
 //
 // DEFINE_GUID( GUID_IO_VOLUME_LOCK, 0x50708874L, 0xc9af, 0x11d1, 0x8f, 0xef, 0x00, 0xa0, 0xc9, 0xa0, 0x6d, 0x32 );
+
+namespace
+{
+constexpr UINT_PTR LiveFilterTimer = 0x4C46;
+constexpr int LiveFilterControl = 8711;
+
+LRESULT CALLBACK LiveFilterEditProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                    UINT_PTR subclass, DWORD_PTR context)
+{
+    auto* panel = reinterpret_cast<CFilesWindow*>(context);
+    if (message == WM_SETFOCUS &&
+        (MainWindow->GetActivePanel() != panel || MainWindow->EditMode))
+    {
+        MainWindow->FocusPanel(panel);
+        SetFocus(window);
+    }
+    if (message == WM_KEYDOWN)
+    {
+        if (wParam == 'A' && (GetKeyState(VK_CONTROL) & 0x8000))
+        {
+            SendMessageW(window, EM_SETSEL, 0, -1);
+            return 0;
+        }
+        if (wParam == VK_ESCAPE)
+        {
+            if (GetWindowTextLengthW(window) != 0)
+                SetWindowTextW(window, L"");
+            else
+                MainWindow->FocusPanel(panel);
+            panel->ApplyLiveFilter();
+            return 0;
+        }
+        if (wParam == VK_RETURN || wParam == VK_DOWN || wParam == VK_TAB)
+        {
+            panel->ApplyLiveFilter();
+            MainWindow->FocusPanel(wParam == VK_TAB ?
+                (panel == MainWindow->LeftPanel ? MainWindow->RightPanel : MainWindow->LeftPanel) : panel);
+            return 0;
+        }
+    }
+    if (message == WM_CHAR && (wParam == VK_ESCAPE || wParam == VK_RETURN || wParam == VK_TAB))
+        return 0;
+    if (message == WM_NCDESTROY)
+        RemoveWindowSubclass(window, LiveFilterEditProc, subclass);
+    return DefSubclassProc(window, message, wParam, lParam);
+}
+}
+
+BOOL CFilesWindow::MatchesLiveFilter(const wchar_t* name) const
+{
+    return LiveFilterMask.empty() || wcscmp(name, L"..") == 0 ||
+           AgreeMask(name, LiveFilterMask.c_str(), wcschr(name, L'.') != NULL, FALSE);
+}
+
+void CFilesWindow::ApplyLiveFilter()
+{
+    KillTimer(HWindow, LiveFilterTimer);
+    if (LiveFilterEdit == NULL)
+        return;
+    std::wstring text(GetWindowTextLengthW(LiveFilterEdit) + 1, L'\0');
+    text.resize(GetWindowTextW(LiveFilterEdit, text.data(), static_cast<int>(text.size())));
+    std::wstring mask;
+    if (!text.empty())
+    {
+        const std::wstring wrapped = L"*" + text + L"*";
+        mask.resize(wrapped.size() + 1);
+        PrepareMask(mask.data(), wrapped.c_str());
+        mask.resize(wcslen(mask.c_str()));
+    }
+    if (mask == LiveFilterMask)
+        return;
+    LiveFilterMask.swap(mask);
+    HANDLES(EnterCriticalSection(&TimeCounterSection));
+    const int stamp = MyTimeCounter++;
+    HANDLES(LeaveCriticalSection(&TimeCounterSection));
+    PostMessage(HWindow, WM_USER_REFRESH_DIR, 0, stamp);
+}
 
 BOOL IsCustomEventGUID(LPARAM lParam, REFGUID guidEvent)
 {
@@ -109,6 +187,11 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 windowsCount++;
             }
 
+            const int filterHeight = LiveFilterEdit != NULL ? EnvFontCharHeight + 8 : 0;
+            const int filterWidth = LiveFilterEdit != NULL ? min(width / 2, EnvFontCharHeight * 15) : 0;
+            stHeight = max(stHeight, filterHeight);
+            if (LiveFilterEdit != NULL)
+                windowsCount++;
             HDWP hdwp = HANDLES(BeginDeferWindowPos(windowsCount));
             if (hdwp != NULL)
             {
@@ -123,12 +206,16 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                                                   SWP_NOACTIVATE | SWP_NOZORDER));
 
                 hdwp = HANDLES(DeferWindowPos(hdwp, ListBox->HWindow, NULL,
-                                              0, tsHeight + dlHeight, width, height - stHeight - dlHeight - tsHeight,
+                                              0, tsHeight + dlHeight, width, max(0, height - stHeight - dlHeight - tsHeight),
                                               SWP_NOACTIVATE | SWP_NOZORDER));
 
                 if (StatusLine->HWindow != NULL)
                     hdwp = HANDLES(DeferWindowPos(hdwp, StatusLine->HWindow, NULL,
-                                                  0, height - stHeight, width, stHeight,
+                                                  0, max(0, height - stHeight), max(0, width - filterWidth - 4), stHeight,
+                                                  SWP_NOACTIVATE | SWP_NOZORDER));
+                if (LiveFilterEdit != NULL)
+                    hdwp = HANDLES(DeferWindowPos(hdwp, LiveFilterEdit, NULL,
+                                                  width - filterWidth, max(0, height - stHeight), filterWidth, stHeight,
                                                   SWP_NOACTIVATE | SWP_NOZORDER));
 
                 HANDLES(EndDeferWindowPos(hdwp));
@@ -137,6 +224,30 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         }
         break;
     }
+
+    case WM_COMMAND:
+        if (LiveFilterEdit != NULL && reinterpret_cast<HWND>(lParam) == LiveFilterEdit)
+        {
+            if (HIWORD(wParam) == EN_CHANGE)
+            {
+                if (!SetTimer(HWindow, LiveFilterTimer, 120, NULL))
+                    ApplyLiveFilter();
+            }
+            else if (HIWORD(wParam) == EN_KILLFOCUS)
+                ApplyLiveFilter();
+            return 0;
+        }
+        break;
+
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORSTATIC:
+        if (LiveFilterEdit != NULL && reinterpret_cast<HWND>(lParam) == LiveFilterEdit)
+        {
+            HBRUSH brush = DarkMode_GetDialogCtlColorBrush(uMsg, reinterpret_cast<HDC>(wParam), LiveFilterEdit);
+            if (brush != NULL)
+                return reinterpret_cast<LRESULT>(brush);
+        }
+        break;
 
     case WM_ERASEBKGND:
     {
@@ -354,6 +465,11 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_TIMER:
     {
+        if (wParam == LiveFilterTimer)
+        {
+            ApplyLiveFilter();
+            return 0;
+        }
         if (wParam == IDT_SM_END_NOTIFY)
         {
             KillTimer(HWindow, IDT_SM_END_NOTIFY);
@@ -1119,6 +1235,16 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         SelectViewTemplate(index, FALSE, FALSE);
         ShowWindow(ListBox->HWindow, SW_SHOW);
 
+        LiveFilterEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+            0, 0, 0, 0, HWindow, reinterpret_cast<HMENU>(static_cast<INT_PTR>(LiveFilterControl)), HInstance, NULL);
+        if (LiveFilterEdit == NULL || !SetWindowSubclass(LiveFilterEdit, LiveFilterEditProc, 1,
+                                                        reinterpret_cast<DWORD_PTR>(this)))
+            return -1;
+        SendMessageW(LiveFilterEdit, WM_SETFONT, reinterpret_cast<WPARAM>(EnvFont), FALSE);
+        SendMessageW(LiveFilterEdit, EM_SETCUEBANNER, FALSE, reinterpret_cast<LPARAM>(LoadStrW(IDS_PANEL_LIVE_FILTER)));
+        DarkMode_ApplyListTreeThemeRecursive(LiveFilterEdit);
+
         // synchronize AutomaticRefresh variable and directory-line settings
         SetAutomaticRefresh(AutomaticRefresh, TRUE);
 
@@ -1129,6 +1255,12 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_DESTROY:
     {
+        KillTimer(HWindow, LiveFilterTimer);
+        if (LiveFilterEdit != NULL)
+        {
+            DestroyWindow(LiveFilterEdit);
+            LiveFilterEdit = NULL;
+        }
         //---  remove this panel from the list of sources for file enumeration in viewers
         EnumFileNamesRemoveSourceUID(HWindow);
 
@@ -1628,6 +1760,8 @@ int CFilesWindow::GetThumbnailSize()
 
 void CFilesWindow::SetFont()
 {
+    if (LiveFilterEdit != NULL)
+        SendMessageW(LiveFilterEdit, WM_SETFONT, reinterpret_cast<WPARAM>(EnvFont), TRUE);
     if (DirectoryLine != NULL)
         DirectoryLine->SetFont();
     //if (ListBox != NULL)  // this is set from the SetFont() call
@@ -1640,6 +1774,8 @@ void CFilesWindow::SetFont()
 
 void CFilesWindow::LockUI(BOOL lock)
 {
+    if (LiveFilterEdit != NULL)
+        EnableWindow(LiveFilterEdit, !lock);
     if (DirectoryLine != NULL && DirectoryLine->HWindow != NULL)
         EnableWindow(DirectoryLine->HWindow, !lock);
     if (StatusLine != NULL && StatusLine->HWindow != NULL)

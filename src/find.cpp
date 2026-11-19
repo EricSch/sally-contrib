@@ -1739,20 +1739,6 @@ BOOL AddFoundItem(const wchar_t* path, const wchar_t* name,
                     delete foundData;
                     foundData = NULL;
                 }
-                else
-                {
-                    // request a listview redraw after every 100 added items
-                    // also after 0.5 seconds has passed since the last redraw
-                    // we also call update for each item when grepping
-                    if (data->FoundFilesListView->GetCount() >= data->FoundVisibleCount + 100 ||
-                        GetTickCount() - data->FoundVisibleTick >= 500
-                        /* || data->Grep*/) // a half-second update interval is enough even for grepping
-                    {
-                        SendMessage(data->HWindow, WM_USER_ADDFILE, 0, 0);
-                    }
-                    else
-                        data->NeedRefresh = TRUE; // we will redraw at latest after 0.5 second
-                }
             }
             else
             {
@@ -1835,7 +1821,6 @@ void SearchDirectoryW(std::wstring& pathW, size_t endIndex, int startPathLen,
     if (find != INVALID_HANDLE_VALUE)
     {
         std::wstring displayDirW = GetDirectoryWithoutSearchBackslashW(pathW, endIndex);
-        data->SearchingText->Set(displayDirW.c_str()); // set the current path
 
         int dirStackEnterCount = 0; // number of items before starting the search at this level
         if (dirStack != NULL)
@@ -1849,14 +1834,6 @@ void SearchDirectoryW(std::wstring& pathW, size_t endIndex, int startPathLen,
             size_t fileNameLenW = wcslen(file.cFileName);
             if (ignoreDir || file.cFileName[0] != 0)
             {
-                // after finding an item without displaying it and once 0.5 s have passed since the last redraw,
-                // we request the listview to redraw
-                if (data->NeedRefresh && GetTickCount() - data->FoundVisibleTick >= 500)
-                {
-                    SendMessage(data->HWindow, WM_USER_ADDFILE, 0, 0);
-                    data->NeedRefresh = FALSE;
-                }
-
                 // file.cFileName[0] != 0 replaces the old cFileNameA[0] != 0 check -
                 // that was a CP_ACP mirror (WideFileNameToAnsi, best-fit ON, unchecked) computed
                 // solely to test non-emptiness, the same defect shape as this file's own
@@ -1868,9 +1845,12 @@ void SearchDirectoryW(std::wstring& pathW, size_t endIndex, int startPathLen,
                 if (file.cFileName[0] != 0 && !ignoreDir)
                 {
                     // add all files and directories except "." and ".."
-                    std::wstring currentItemW = pathWithSlashW;
-                    currentItemW.append(file.cFileName);
-                    data->SearchingText->Set(currentItemW.c_str()); // set the current item
+                    const DWORD now = GetTickCount();
+                    if (now - data->LastPathUpdate >= 100)
+                    {
+                        data->LastPathUpdate = now;
+                        data->SearchingText->Set((pathWithSlashW + file.cFileName).c_str());
+                    }
 
                     // test the criteria attributes, size, date and time
                     CQuadWord size(file.nFileSizeLow, file.nFileSizeHigh);
@@ -2101,7 +2081,7 @@ unsigned GrepThreadFBody(void* ptr)
     TRACE_I("Begin");
     //  Sleep(200);  // give the dialog a moment to redraw...
     CGrepData* data = (CGrepData*)ptr;
-    data->NeedRefresh = FALSE;
+    data->LastPathUpdate = GetTickCount() - 100;
     data->Criteria.PrepareForTest();
     if (data->Refine != 0)
     {
@@ -2203,8 +2183,6 @@ unsigned GrepThreadFBody(void* ptr)
     }
 
     data->SearchStopped = data->StopSearch;
-    SendMessage(data->HWindow, WM_USER_ADDFILE, 0, 0); // update the listview
-    PostMessage(data->HWindow, WM_COMMAND, IDC_FIND_STOP, 0);
     TRACE_I("End");
     return 0;
 }

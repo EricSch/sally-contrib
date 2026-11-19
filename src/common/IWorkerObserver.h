@@ -11,8 +11,8 @@
 //
 // Wide-only surface: every string crossing this interface is
 // UTF-16. The former ANSI virtuals and their silently-discarding W-sibling
-// default bodies are gone — each method is a single pure virtual, so the
-// compiler enumerates every implementor on any change.
+// default bodies are gone. The optional overwrite preview delegates to the
+// same wide overwrite policy for observers without a dialog.
 //
 // Each Ask* method blocks until the user responds. Return values match the existing
 // dialog button IDs (IDRETRY, IDB_SKIP, IDB_SKIPALL, IDCANCEL, IDYES, etc.) so the
@@ -83,6 +83,15 @@ public:
     virtual int AskOverwrite(const wchar_t* sourceName, const wchar_t* sourceInfo,
                              const wchar_t* targetName, const wchar_t* targetInfo,
                              bool dirOverwrite = false) = 0;
+
+    // File transfers additionally support IDB_RENAMECONFLICT and IDB_RENAMEALLCONFLICTS.
+    // Existing observers can keep their overwrite policy without implementing a UI preview.
+    virtual int AskOverwriteWithRename(const wchar_t* existingName, const wchar_t* existingInfo,
+                                       const wchar_t* incomingName, const wchar_t* incomingInfo,
+                                       const wchar_t* renamePreview)
+    {
+        return AskOverwrite(existingName, existingInfo, incomingName, incomingInfo);
+    }
 
     // --- Hidden/system file confirmation (message ID 2) ---
     // Returns IDYES, IDB_ALL, IDB_SKIP, IDB_SKIPALL, IDCANCEL.

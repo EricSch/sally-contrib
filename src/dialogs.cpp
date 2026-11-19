@@ -857,6 +857,7 @@ CProgressDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             const wchar_t* srcInfoW = (const wchar_t*)dataW[2];
             const wchar_t* tgtInfoW = (const wchar_t*)dataW[4];
             BOOL dirOverwrite = (BOOL)(DWORD_PTR)dataW[5];
+            const wchar_t* renamePreview = (const wchar_t*)dataW[6];
             if (Script != NULL && Script->RemapNameFrom != NULL)
             {
                 // The remap table is const wchar_t* (worker.h:384/386); the
@@ -864,13 +865,13 @@ CProgressDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 const std::wstring filename1 = RemapNames(srcW, Script);
                 const std::wstring filename2 = RemapNames(tgtW, Script);
                 COverwriteDlg dlg(HWindow, filename1.c_str(), srcInfoW, filename2.c_str(), tgtInfoW,
-                                  FALSE, dirOverwrite);
+                                  FALSE, dirOverwrite, renamePreview);
                 *(int*)dataW[0] = (int)dlg.Execute();
             }
             else
             {
                 COverwriteDlg dlg(HWindow, srcW, srcInfoW, tgtW, tgtInfoW,
-                                  FALSE, dirOverwrite);
+                                  FALSE, dirOverwrite, renamePreview);
                 *(int*)dataW[0] = (int)dlg.Execute();
             }
             break;
@@ -1731,19 +1732,21 @@ MENU_TEMPLATE_ITEM FileErrorDlgMenu[] =
 
 COverwriteDlg::COverwriteDlg(HWND parent, const wchar_t* sourceName, const wchar_t* sourceAttr,
                              const wchar_t* targetName, const wchar_t* targetAttr, BOOL yesnocancel,
-                             BOOL dirOverwrite)
+                             BOOL dirOverwrite, const wchar_t* renamePreview)
     // unicodeWnd=TRUE: this dialog already took wide NAMES
     // (sourceNameW/targetNameW) and now takes wide attr strings too, but on an
     // ANSI-class dialog USER32 re-narrows everything it is given. The opt-in is
     // what makes those wide parameters mean anything on screen.
     : CCommonDialog(HLanguage,
-                    dirOverwrite ? IDD_DIROVERWRITE : (yesnocancel ? IDD_OVERWRITE2 : IDD_OVERWRITE),
+                    dirOverwrite ? IDD_DIROVERWRITE : (yesnocancel ? IDD_OVERWRITE2 :
+                        (renamePreview != NULL ? IDD_FILECONFLICT_RENAME : IDD_OVERWRITE)),
                     parent, ooStandard, NULL)
 {
     SourceName = sourceName;
     SourceAttr = sourceAttr;
     TargetName = targetName;
     TargetAttr = targetAttr;
+    RenamePreview = renamePreview;
 }
 
 INT_PTR
@@ -1770,6 +1773,12 @@ COverwriteDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         SetWindowTextW(GetDlgItem(HWindow, IDS_SOURCEATTR), SourceAttr);
         SetWindowTextW(GetDlgItem(HWindow, IDS_TARGETATTR), TargetAttr);
+        if (RenamePreview != NULL)
+        {
+            CStaticText* preview = new CStaticText(HWindow, IDC_CONFLICT_RENAME_PREVIEW, STF_PATH_ELLIPSIS);
+            if (preview != NULL)
+                preview->SetTextToDblQuotesIfNeeded(RenamePreview);
+        }
         break;
     }
 
@@ -1777,7 +1786,9 @@ COverwriteDlg::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         if (LOWORD(wParam) == IDNO || LOWORD(wParam) == IDB_SKIP ||
             LOWORD(wParam) == IDB_SKIPALL || LOWORD(wParam) == IDB_ALL ||
-            LOWORD(wParam) == IDYES)
+            LOWORD(wParam) == IDYES ||
+            (RenamePreview != NULL && (LOWORD(wParam) == IDB_RENAMECONFLICT ||
+                                      LOWORD(wParam) == IDB_RENAMEALLCONFLICTS)))
         {
             if (Modal)
                 EndDialog(HWindow, LOWORD(wParam));

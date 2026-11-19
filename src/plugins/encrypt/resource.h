@@ -1,0 +1,14 @@
+﻿// SPDX-License-Identifier: GPL-2.0-or-later
+#define IDD_OPTIONS 101
+#define IDD_PROGRESS 102
+#define IDI_ENCRYPT 103
+#define IDC_METHOD 1001
+#define IDC_FOLDER 1002
+#define IDC_PASSWORD 1003
+#define IDC_CONFIRM 1004
+#define IDC_DELETE 1005
+#define IDC_ARCHIVE 1006
+#define IDC_STATUS 1007
+#define IDC_BAR 1008
+#define IDC_SOURCE_FOLDER 1009
+#define IDC_OTHER_FOLDER 1010

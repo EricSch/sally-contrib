@@ -3125,17 +3125,23 @@ void CFindDialog::StartSearch(WORD command)
     GrepData.FileTypeMode = Data.FileTypeMode;
 
     GrepData.FoundFilesListView = FoundFilesListView;
-    GrepData.FoundVisibleCount = 0;
-    GrepData.FoundVisibleTick = GetTickCount();
-
     GrepData.SearchingText = &SearchingText;
     GrepData.SearchingText2 = &SearchingText2;
 
+    // The dialog timer publishes results and detects worker completion.
+    if (!SetTimer(HWindow, IDT_REPAINT, 100, NULL))
+    {
+        TRACE_E("Unable to start the Find update timer.");
+        if (GrepData.Refine != 0)
+            FoundFilesListView->DestroyDataForRefine();
+        return;
+    }
     DWORD threadId;
     GrepThread = HANDLES(CreateThread(NULL, 0, GrepThreadF, &GrepData, 0, &threadId));
     if (GrepThread == NULL)
     {
         TRACE_E("Unable to start GrepThread thread.");
+        KillTimer(HWindow, IDT_REPAINT);
         if (GrepData.Refine != 0)
             FoundFilesListView->DestroyDataForRefine();
         return;
@@ -3151,9 +3157,6 @@ void CFindDialog::StartSearch(WORD command)
 
     SearchInProgress = TRUE;
 
-    // start a timer to update the dirty text
-    SetTimer(HWindow, IDT_REPAINT, 100, NULL);
-
     // force the first refresh of the status bar
     SearchingText.SetDirty(TRUE);
     PostMessage(HWindow, WM_TIMER, IDT_REPAINT, 0);
@@ -3167,28 +3170,14 @@ void CFindDialog::StartSearch(WORD command)
 
 void CFindDialog::StopSearch()
 {
-    CALL_STACK_MESSAGE1("CFindDialog::StopSearch()");
-    GrepData.StopSearch = TRUE;
-    MSG msg;
-    while (1)
-    {
-        BOOL oldCanClose = CanClose;
-        CanClose = FALSE; // don't allow closing while we are inside this method
+    if (GrepData.StopSearch.exchange(true))
+        return;
+    EnableControls();
+}
 
-        if (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
-        { // message loop for messages from the grep thread
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-
-        CanClose = oldCanClose;
-        if (GrepThread == NULL)
-            return; // DispatchMessage may call us again and we've already handled closing
-        if (WaitForSingleObject(GrepThread, 100) != WAIT_TIMEOUT)
-            break;
-    }
-    if (GrepThread != NULL)
-        HANDLES(CloseHandle(GrepThread));
+void CFindDialog::FinishSearch()
+{
+    HANDLES(CloseHandle(GrepThread));
     GrepThread = NULL;
 
     SearchInProgress = FALSE;
@@ -3223,8 +3212,6 @@ void CFindDialog::StopSearch()
         else
             UpdateStatusBar = TRUE;
 
-        if (Log.GetErrorCount() > 0 && Configuration.ShowGrepErrors)
-            OnShowLog();
     }
     else
     {
@@ -3236,6 +3223,19 @@ void CFindDialog::StopSearch()
         FoundFilesListView->DestroyDataForRefine();
     UpdateListViewItems();
     EnableControls();
+
+    if (ReplyToCloseQueryWhenSearchEnds)
+    {
+        ReplyToCloseQueryWhenSearchEnds = false;
+        if (StateOfFindCloseQuery == sofcqSentToFind)
+            StateOfFindCloseQuery = sofcqCanClose;
+    }
+    else if (!CloseWhenSearchEnds && !GrepData.SearchStopped &&
+             Log.GetErrorCount() > 0 && Configuration.ShowGrepErrors)
+        OnShowLog();
+
+    if (CloseWhenSearchEnds)
+        DestroyWindow(HWindow);
 }
 
 void CFindDialog::EnableToolBar()
@@ -3255,7 +3255,7 @@ void CFindDialog::EnableToolBar()
     TBHeader->EnableItem(CM_FIND_PROPERTIES, FALSE, lvFocused && selectedCount > 0);
     TBHeader->EnableItem(CM_FIND_CLIPCUT, FALSE, lvFocused && selectedCount > 0);
     TBHeader->EnableItem(CM_FIND_CLIPCOPY, FALSE, lvFocused && selectedCount > 0);
-    TBHeader->EnableItem(IDC_FIND_STOP, FALSE, SearchInProgress);
+    TBHeader->EnableItem(IDC_FIND_STOP, FALSE, SearchInProgress && !GrepData.StopSearch);
 }
 
 void CFindDialog::EnableControls(BOOL nextIsButton)
@@ -3265,6 +3265,7 @@ void CFindDialog::EnableControls(BOOL nextIsButton)
         return;
 
     EnableToolBar();
+    EnableWindow(GetDlgItem(HWindow, IDOK), !SearchInProgress || !GrepData.StopSearch);
 
     HWND focus = GetFocus();
     if (SearchInProgress)
@@ -3400,7 +3401,7 @@ void CFindDialog::UpdateListViewItems()
                                 count,
                                 LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL);
         // for the first added data, select the first item
-        if (GrepData.FoundVisibleCount == 0 && count > 0)
+        if (FoundVisibleCount == 0 && count > 0)
         {
             ListView_SetItemState(FoundFilesListView->HWindow, 0,
                                   LVIS_FOCUSED | LVIS_SELECTED, LVIS_FOCUSED | LVIS_SELECTED)
@@ -3425,9 +3426,7 @@ void CFindDialog::UpdateListViewItems()
             SetWindowTextW(HWindow, caption.c_str());
         }
 
-        // used by the search thread to know when to notify us next
-        GrepData.FoundVisibleCount = count;
-        GrepData.FoundVisibleTick = GetTickCount();
+        FoundVisibleCount = count;
 
         EnableToolBar();
     }
@@ -3527,7 +3526,7 @@ void CFindDialog::OnLoadResults()
         FoundFilesListView->DestroyMembers();
         FoundFilesListView->DestroyDataForRefine();
         Log.Clean();
-        GrepData.FoundVisibleCount = 0;
+        FoundVisibleCount = 0;
     }
     else
         FoundFilesListView->ClearDuplicateState();
@@ -3565,7 +3564,7 @@ void CFindDialog::OnLoadResults()
 
     FoundFilesListView->ClearDuplicateState();
     if (!replace && oldCount == 0)
-        GrepData.FoundVisibleCount = 0;
+    FoundVisibleCount = 0;
     UpdateListViewItems();
     UpdateStatusText();
 
@@ -4249,6 +4248,21 @@ CFindDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         if (wParam == IDT_REPAINT)
         {
+            if (GrepThread == NULL)
+                return 0; // a timer message may remain queued after completion
+            if (WaitForSingleObject(GrepThread, 0) == WAIT_OBJECT_0)
+            {
+                FinishSearch();
+                return 0;
+            }
+
+            if (FoundFilesListView->GetCount() != FoundVisibleCount)
+                UpdateListViewItems();
+            else
+                TBHeader->SetErrorsInfosCount(Log.GetErrorCount(), Log.GetInfoCount());
+
+            if (GrepData.StopSearch)
+                return 0;
             if (SearchingText.GetDirty())
             {
                 SearchingText.SetDirty(FALSE); // already being redrawn - Get will be called; better to refresh twice than not at all
@@ -4259,7 +4273,7 @@ CFindDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 }
                 else
                     SendMessage(HStatusBar, SB_SETTEXT, 1 | SBT_NOBORDERS | SBT_OWNERDRAW, 0);
-                RedrawWindow(HStatusBar, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+                RedrawWindow(HStatusBar, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN);
             }
             if (SearchingText2.GetDirty())
             {
@@ -4269,7 +4283,7 @@ CFindDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 const std::wstring progress = SearchingText2.GetWString();
                 int pos = progress.empty() ? 0 : progress[0]; // numeric value, not display text
                 SendMessage(HProgressBar, PBM_SETPOS, pos, 0);
-                RedrawWindow(HStatusBar, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+                RedrawWindow(HStatusBar, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN);
             }
             return 0;
         }
@@ -4342,24 +4356,14 @@ CFindDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     // used to test closing the window because Salamander is shutting down
     case WM_USER_QUERYCLOSEFIND:
     {
-        BOOL query = TRUE;
-        if (SearchInProgress)
+        const BOOL query = (!SearchInProgress || lParam /* quiet */ || GrepData.StopSearch ||
+                            DoYouWantToStopSearching()) && CanCloseWindow();
+        if (query && SearchInProgress)
         {
-            if (lParam /* quiet */)
-                StopSearch(); // no need to ask anything, stop the ongoing search anyway
-            else
-            {
-                if (!DoYouWantToStopSearching())
-                    query = FALSE;
-                else
-                {
-                    if (SearchInProgress) // stop searching immediately if the user wants
-                        StopSearch();
-                }
-            }
+            ReplyToCloseQueryWhenSearchEnds = true;
+            StopSearch();
+            return TRUE;
         }
-        if (query)
-            query = CanCloseWindow();
         if (StateOfFindCloseQuery == sofcqSentToFind)
             StateOfFindCloseQuery = query ? sofcqCanClose : sofcqCannotClose;
         return TRUE;
@@ -4369,8 +4373,12 @@ CFindDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_USER_CLOSEFIND:
     {
         if (SearchInProgress)
+        {
+            CloseWhenSearchEnds = true;
             StopSearch();
-        DestroyWindow(HWindow);
+        }
+        else
+            DestroyWindow(HWindow);
         return 0;
     }
 
@@ -4610,11 +4618,15 @@ CFindDialog::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 return TRUE;
             if (SearchInProgress)
             {
-                if (!DoYouWantToStopSearching())
+                if (!GrepData.StopSearch && !DoYouWantToStopSearching())
                     return TRUE;
 
                 if (SearchInProgress)
+                {
+                    CloseWhenSearchEnds |= !ProcessingEscape;
                     StopSearch();
+                    return TRUE;
+                }
 
                 if (ProcessingEscape)
                     return TRUE;
@@ -5539,12 +5551,6 @@ MENU_TEMPLATE_ITEM FindLookInBrowseMenu[] =
         break;
     }
 
-    case WM_USER_ADDFILE:
-    {
-        UpdateListViewItems();
-        return 0;
-    }
-
     case WM_USER_ADDLOG:
     {
         // running in the find thread
@@ -5597,8 +5603,23 @@ MENU_TEMPLATE_ITEM FindLookInBrowseMenu[] =
 
     case WM_DESTROY:
     {
-        if (SearchInProgress)
-            StopSearch();
+        if (GrepThread != NULL)
+        {
+            // Normal close requests defer destruction until the worker has left.
+            // If a caller destroys the window directly, keep its data alive and
+            // service only sent messages, including the worker's synchronous logs.
+            KillTimer(HWindow, IDT_REPAINT);
+            CanClose = FALSE;
+            GrepData.StopSearch = true;
+            while (MsgWaitForMultipleObjectsEx(1, &GrepThread, INFINITE, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0 + 1)
+            {
+                MSG message;
+                PeekMessageW(&message, NULL, 0, 0, PM_NOREMOVE);
+            }
+            HANDLES(CloseHandle(GrepThread));
+            GrepThread = NULL;
+            SearchInProgress = FALSE;
+        }
 
         if (LookInUnicodeFont != NULL)
         {

@@ -670,6 +670,9 @@ void CFilesWindow::ChangeFilter(BOOL disable)
         if (disable)
         {
             FilterEnabled = FALSE;
+            if (LiveFilterEdit != NULL)
+                SetWindowTextW(LiveFilterEdit, L"");
+            ApplyLiveFilter();
         }
         HANDLES(EnterCriticalSection(&TimeCounterSection));
         int t1 = MyTimeCounter++;

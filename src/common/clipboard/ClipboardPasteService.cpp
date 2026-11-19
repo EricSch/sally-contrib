@@ -45,6 +45,7 @@ namespace sally
                                                             IClipboardPasteExecutor& executor)
         {
             ClipboardPasteResult result;
+            const uint32_t clipboardSequence = clipboard.GetSequenceNumber();
             if (!fileDropSource.HasFileDrop())
                 return result;
 
@@ -101,8 +102,9 @@ namespace sally
             result.Route = ClipboardPasteRoute::Executed;
             if (transfer.Effect == ClipboardFileEffect::Move)
             {
-                ClipboardResult clearResult = clipboard.Clear();
-                result.ClipboardCleared = clearResult.success;
+                bool cleared = false;
+                ClipboardResult clearResult = clipboard.ClearIfUnchanged(clipboardSequence, cleared);
+                result.ClipboardCleared = cleared;
                 result.ErrorCode = clearResult.errorCode;
             }
             return result;

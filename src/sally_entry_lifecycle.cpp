@@ -4435,9 +4435,14 @@ int WinMainBody(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR cmdLine,
                         if (Configuration.QuickSearchEnterAlt && msg.message == WM_SYSCHAR)
                             skipMenuBar = TRUE;
 
+                        const BOOL liveFilterInput = MainWindow != NULL &&
+                            ((MainWindow->LeftPanel != NULL && msg.hwnd == MainWindow->LeftPanel->LiveFilterEdit) ||
+                             (MainWindow->RightPanel != NULL && msg.hwnd == MainWindow->RightPanel->LiveFilterEdit));
+                        // Edit keys belong to the filter, including Ctrl+A/C/V and Delete.
+                        // Keep file-operation accelerators from acting on a hidden/stale selection.
                         // ensure messages are sent to our menu (bypassing the need for a keyboard hook)
                         if (MainWindow == NULL || MainWindow->MenuBar == NULL || !MainWindow->CaptionIsActive ||
-                            MainWindow->QuickRenameWindowActive() ||
+                            MainWindow->QuickRenameWindowActive() || liveFilterInput ||
                             skipMenuBar || GetCapture() != NULL || // if the mouse is captured, we could cause visual issues
                             !MainWindow->MenuBar->IsMenuBarMessage(&msg))
                         {
@@ -4449,14 +4454,14 @@ int WinMainBody(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR cmdLine,
                                 MainWindow != NULL)
                                 MainWindow->UpdateBottomToolBar();
 
-                            if ((wnd == NULL || !wnd->Is(otDialog) ||
+                            if (liveFilterInput || ((wnd == NULL || !wnd->Is(otDialog) ||
                                  !IsDialogMessage(wnd->HWindow, &msg)) &&
                                 !TranslateCommandShellShortcut(MainWindow, msg) &&
                                 !TranslateTabKeyProfile(MainWindow, msg) &&
                                 (MainWindow == NULL || !MainWindow->CaptionIsActive || // added "!MainWindow->CaptionIsActive" so accelerators are not translated in modeless plugin windows (F7 in "FTP Logs" is not great)
                                  MainWindow->QuickRenameWindowActive() ||
                                  !TranslateAccelerator(MainWindow->HWindow, AccelTable1, &msg) &&
-                                     (MainWindow->EditMode || !TranslateAccelerator(MainWindow->HWindow, AccelTable2, &msg))))
+                                     (MainWindow->EditMode || !TranslateAccelerator(MainWindow->HWindow, AccelTable2, &msg)))))
                             {
                                 TranslateMessage(&msg);
                                 DispatchMessageW(&msg);

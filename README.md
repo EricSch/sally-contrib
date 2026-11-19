@@ -61,11 +61,20 @@ Each panel holds as many tabs as you need, so a dual-panel workflow no longer me
 - Tabs are saved with the configuration and come back at the next start. Background tabs read their folders only when you switch to them, so many tabs do not slow startup.
 - Coming from Total Commander? `Ctrl+Tab` already switches tabs; turn on its other tab keys (`Ctrl+T`, `Ctrl+W`) in Configuration, and choose whether new tabs open at the end of the bar.
 
+### Live Filters In Both Panels
+
+Type in the filter box at the right of either panel's bottom status line to show
+matching file and folder names as you type. `text` matches `*text*`, ignoring case;
+`*` and `?` wildcards also work. The panels filter independently, and `..` stays
+visible. Press Escape to clear the filter, or Enter/Down to return to the file list.
+These temporary filters stay with the panel during navigation and reset on exit.
+
 ### File Operations That Respect Modern Paths
 
 Sally's biggest modernization effort is path correctness. A file manager is only trustworthy if it acts on the exact file you selected, even when that name is long, non-ASCII, on a network share, or outside the active Windows code page.
 
 - Unicode filenames and Windows long paths up to 32,767 characters.
+- Copy/move conflicts offer **Rename this file** and **Rename all conflicts**. Sally keeps existing files and saves incoming files as `name-1.ext`, `name-2.ext`, and so on, checking each name and retrying if another operation claims it.
 - Wide-path handling across copy, move, delete, rename, create directory, quick rename, F4 edit, Alt+F3 external view, drag/drop, shell paste, directory history, and panel refresh.
 - Safer Find result actions: loaded result files are validated, re-statted, and guarded against lossy ANSI fallbacks before destructive or shell-backed operations.
 - Long UNC and WSL-style network paths are handled in more viewer and file-operation paths.
@@ -144,6 +153,7 @@ Current Sally builds package a broad first-party plugin set instead of leaving u
 - Archive and package tools: 7-Zip, ZIP, TAR, UnRAR, UnISO, UnARJ, UnCAB, UnCHM, UnLHA, UnMIME, UnOLE2, PAK, Split & Combine.
 - File and system tools: FTP Client, File Comparator, Checksum, DiskMap, Registry Editor, Renamer, PE Viewer, Database Viewer, Network, Portable Devices, Windows Mobile.
 - Viewer and automation tools: PictView, Web Viewer, Multimedia Viewer, Automation.
+- File Encryption: encrypted 7z/ZIP archives and authenticated AES-256-GCM or ChaCha20-Poly1305 `.salenc` files, with folder support and optional deletion after verification.
 - Plugin packaging now generates `plugins.ver`, resolves side-by-side plugin dependencies from plugin DLL directories, and offers newly shipped plugins to existing users at each release (a plugin removed in the Plugins Manager stays removed).
 - Plugins use Sally's SDK 109; legacy Altap Salamander 4.0 DLLs need to be rebuilt for the current SDK.
 

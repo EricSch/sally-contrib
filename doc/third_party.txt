@@ -1,5 +1,12 @@
 ﻿Open Salamander Third Party Software Notices
 
+=== File Encryption runtimes ===
+The File Encryption plugin can package an external 7-Zip archive runtime and
+OpenSSL 3 libcrypto. Their notices are installed with the runtime files as
+plugins/encrypt/engine/License.txt and utils/OpenSSL-LICENSE.txt. The x64 helper
+scripts currently prepare 7-Zip 26.05 and OpenSSL 3.5.9; OpenSSL uses the
+Apache License 2.0. These are separate from the libraries used by the 7-Zip plugin.
+
 === Igor Pavlov and Brian Gladman === 
 The 7-ZIP plugin utilizes 7-Zip file archiver library.
 7-Zip 26.04 Copyright (C) 1999-2026 Igor Pavlov

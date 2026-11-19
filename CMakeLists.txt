@@ -617,3 +617,8 @@ add_dependencies(populate sally_release_metadata)
 install(FILES "${_release_metadata}" DESTINATION doc)
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/doc/third_party.txt" DESTINATION doc)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/doc/license/" DESTINATION doc/license)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests/conflicts)
+endif()

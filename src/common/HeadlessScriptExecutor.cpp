@@ -1234,7 +1234,7 @@ static CFileOperationResult ExecuteScriptOperation(IWorkerObserver& observer,
     }
 
     const std::wstring sourcePath = OperationSourcePathW(op);
-    const std::wstring targetPath = OperationTargetPathW(op);
+    std::wstring targetPath = OperationTargetPathW(op);
 
     CProgressData progressData = {};
     progressData.Source = sourcePath.empty() ? NULL : sourcePath.c_str();
@@ -1301,6 +1301,12 @@ static CFileOperationResult ExecuteScriptOperation(IWorkerObserver& observer,
 
     if (!result.success || result.skipped)
         return result;
+    if (!result.TargetPathW.empty())
+    {
+        targetPath = result.TargetPathW;
+        progressData.Target = targetPath.c_str();
+        observer.SetOperationInfo(&progressData);
+    }
 
     if ((op.OpFlags & OPFL_COPY_ADS) != 0)
     {

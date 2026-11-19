@@ -480,6 +480,7 @@ void CFindTBHeader::SetFoundCount(int foundCount)
 {
     if (foundCount != FoundCount)
     {
+        FoundCount = foundCount;
         WCHAR buff[200];
         GetWindowTextW(HWindow, buff, 200);
         swprintf_s(Text, buff, foundCount);

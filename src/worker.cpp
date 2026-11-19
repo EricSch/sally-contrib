@@ -12,6 +12,7 @@
 #include "common/CreateDirectoryFlow.h"
 #include "common/fsutil.h"
 #include "common/CopyStrategy.h"
+#include "common/NumberedConflictName.h"
 #include "common/widepath.h"
 #include "common/IFileSystem.h"
 #include "common/IShell.h"
@@ -1109,6 +1110,7 @@ struct CWorkerData
 
 struct CWorkerState
 {
+    BOOL RenameAllConflicts; // numbered incoming names, for this operation only
     BOOL OverwriteAll; // keeps the state of automatic overwriting of the target with the source
     BOOL OverwriteHiddenAll;
     BOOL DeleteHiddenAll;
@@ -1177,7 +1179,7 @@ struct CWorkerState
     // Initialize all skip/confirm flags to FALSE and copy config values
     void Init()
     {
-        OverwriteAll = OverwriteHiddenAll = DeleteHiddenAll =
+        RenameAllConflicts = OverwriteAll = OverwriteHiddenAll = DeleteHiddenAll =
             SkipAllFileWrite = SkipAllFileRead =
                 SkipAllOverwrite = SkipAllSystemOrHidden =
                     SkipAllFileOpenIn = SkipAllFileOpenOut =
@@ -1226,7 +1228,7 @@ struct CWorkerState
     // For use by RunWorkerDirect in test/CLI/headless contexts.
     void InitHeadless()
     {
-        OverwriteAll = OverwriteHiddenAll = DeleteHiddenAll =
+        RenameAllConflicts = OverwriteAll = OverwriteHiddenAll = DeleteHiddenAll =
             SkipAllFileWrite = SkipAllFileRead =
                 SkipAllOverwrite = SkipAllSystemOrHidden =
                     SkipAllFileOpenIn = SkipAllFileOpenOut =
@@ -4435,6 +4437,8 @@ BOOL DoCopyFile(COperation* op, IWorkerObserver& observer, void* buffer,
                 CWorkerState& workerState, BOOL copyADS, BOOL copyAsEncrypted,
                 BOOL isMove, CAsyncCopyParams*& asyncPar)
 {
+    sally::conflicts::NumberedTarget numberedTarget(op->TargetNameW);
+    bool renameConflict = false;
     if (script->CopyAttrs && copyAsEncrypted)
         TRACE_E("DoCopyFile(): unexpected parameter value: copyAsEncrypted is TRUE when script->CopyAttrs is TRUE!");
 
@@ -4449,7 +4453,7 @@ BOOL DoCopyFile(COperation* op, IWorkerObserver& observer, void* buffer,
     BOOL tgtNameCaseCorrected = FALSE; // TRUE = the letter case in the target name was already adjusted to match the existing target file (so overwriting does not change it)
     WIN32_FIND_DATAW dataIn, dataOut;
     if ((op->OpFlags & OPFL_OVERWROLDERALRTESTED) == 0 &&
-        !invalidSrcName && !invalidTgtName && script->OverwriteOlder)
+        !invalidSrcName && !invalidTgtName && script->OverwriteOlder && !workerState.RenameAllConflicts)
     {
         HANDLE find;
         find = op->FindFirstTarget(&dataOut);
@@ -5149,6 +5153,25 @@ COPY_AGAIN:
                         if (err == ERROR_FILE_EXISTS || // overwrite the file?
                             err == ERROR_ALREADY_EXISTS)
                         {
+                            if (renameConflict || workerState.RenameAllConflicts)
+                            {
+                                std::wstring candidate;
+                                const FileResult available = numberedTarget.FindAvailable(*GetWorkerFileSystem(), observer, candidate);
+                                if (!available.success)
+                                {
+                                    err = available.errorCode;
+                                    goto NORMAL_ERROR;
+                                }
+                                op->TargetNameW.swap(candidate);
+                                tgtNameCaseCorrected = FALSE;
+                                CProgressData progress = {};
+                                progress.Operation = isMove ? workerState.OpStrMoving : workerState.OpStrCopying;
+                                progress.Preposition = isMove ? workerState.OpStrMovingPrep : workerState.OpStrCopyingPrep;
+                                progress.Source = op->SourceNameW.c_str();
+                                progress.Target = op->TargetNameW.c_str();
+                                observer.SetOperationInfo(&progress);
+                                goto OPEN_TGT_FILE; // CREATE_NEW arbitrates races; never enter overwrite handling.
+                            }
                             if (!workerState.OverwriteAll && (workerState.CnfrmFileOver || script->OverwriteOlder))
                             {
                                 wchar_t sAttr[101], tAttr[101];
@@ -5195,10 +5218,28 @@ COPY_AGAIN:
                                 else
                                 {
                                     // show the prompt
-                                    ret = observer.AskOverwrite(op->TargetNameW.c_str(), tAttr, op->SourceNameW.c_str(), sAttr);
+                                    std::wstring preview;
+                                    const FileResult available = numberedTarget.FindAvailable(*GetWorkerFileSystem(), observer, preview);
+                                    if (observer.IsCancelled())
+                                        goto CANCEL_OPEN;
+                                    ret = observer.AskOverwriteWithRename(op->TargetNameW.c_str(), tAttr,
+                                                                          op->SourceNameW.c_str(), sAttr,
+                                                                          available.success ? preview.c_str() : NULL);
                                 }
                                 switch (ret)
                                 {
+                                case IDB_RENAMEALLCONFLICTS:
+                                    workerState.RenameAllConflicts = TRUE;
+                                    [[fallthrough]];
+                                case IDB_RENAMECONFLICT:
+                                    renameConflict = true;
+                                    in = op->OpenSourceFile(asyncPar->GetOverlappedFlag() | FILE_FLAG_SEQUENTIAL_SCAN);
+                                    if (in == INVALID_HANDLE_VALUE)
+                                        goto OPEN_IN_ERROR;
+                                    // Retry the collision with an open source and a new, exclusively created target.
+                                    SetLastError(ERROR_FILE_EXISTS);
+                                    goto CREATE_ERROR;
+
                                 case IDB_ALL:
                                     workerState.OverwriteAll = TRUE;
                                 case IDYES:
@@ -5523,6 +5564,8 @@ BOOL DoMoveFile(COperation* op, IWorkerObserver& observer, void* buffer,
                 BOOL* setDirTimeAfterMove, CAsyncCopyParams*& asyncPar,
                 BOOL ignInvalidName)
 {
+    sally::conflicts::NumberedTarget numberedTarget(op->TargetNameW);
+    bool renameConflict = false;
     op->CopyCompleted = false;
     if (script->CopyAttrs && copyAsEncrypted)
         TRACE_E("DoMoveFile(): unexpected parameter value: copyAsEncrypted is TRUE when script->CopyAttrs is TRUE!");
@@ -5792,6 +5835,25 @@ BOOL DoMoveFile(COperation* op, IWorkerObserver& observer, void* buffer,
                     !dir && !op->AreSourceAndTargetSamePath() &&
                     sourceNameUnmodified && targetNameUnmodified) // no invalid names allowed here (paths were not modified by MakeCopy)
                 {
+                    if (renameConflict || workerState.RenameAllConflicts)
+                    {
+                        std::wstring candidate;
+                        const FileResult available = numberedTarget.FindAvailable(*GetWorkerFileSystem(), observer, candidate);
+                        if (!available.success)
+                        {
+                            err = available.errorCode;
+                            goto NORMAL_ERROR;
+                        }
+                        op->TargetNameW.swap(candidate);
+                        targetNameMvDirW = op->TargetNameW;
+                        CProgressData progress = {};
+                        progress.Operation = workerState.OpStrMoving;
+                        progress.Preposition = workerState.OpStrMovingPrep;
+                        progress.Source = op->SourceNameW.c_str();
+                        progress.Target = op->TargetNameW.c_str();
+                        observer.SetOperationInfo(&progress);
+                        continue; // MoveFile refuses to replace an existing destination.
+                    }
                     HANDLE in, out;
                     in = op->OpenSourceFile(FILE_ATTRIBUTE_NORMAL);
                     if (in == INVALID_HANDLE_VALUE)
@@ -5845,10 +5907,23 @@ BOOL DoMoveFile(COperation* op, IWorkerObserver& observer, void* buffer,
                         else
                         {
                             // display the prompt
-                            ret = observer.AskOverwrite(op->TargetNameW.c_str(), tAttr, op->SourceNameW.c_str(), sAttr);
+                            std::wstring preview;
+                            const FileResult available = numberedTarget.FindAvailable(*GetWorkerFileSystem(), observer, preview);
+                            if (observer.IsCancelled())
+                                goto CANCEL_OPEN;
+                            ret = observer.AskOverwriteWithRename(op->TargetNameW.c_str(), tAttr,
+                                                                  op->SourceNameW.c_str(), sAttr,
+                                                                  available.success ? preview.c_str() : NULL);
                         }
                         switch (ret)
                         {
+                        case IDB_RENAMEALLCONFLICTS:
+                            workerState.RenameAllConflicts = TRUE;
+                            [[fallthrough]];
+                        case IDB_RENAMECONFLICT:
+                            renameConflict = true;
+                            continue;
+
                         case IDB_ALL:
                             workerState.OverwriteAll = TRUE;
                         case IDYES:

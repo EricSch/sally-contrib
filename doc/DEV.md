@@ -42,7 +42,9 @@ does not require private signing keys or the supporter issuer.
 A few Altap Salamander 4.0 plugins are either not included or cannot be compiled:
 
 - **PictView**: The original closed engine `pvw32cnv.dll` was never open-sourced. Since 1.0.34 PictView is a new implementation built on [WIC](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-about-windows-imaging-codec); scanning and the formats only that engine could read are not part of it.
-- **Encrypt**: Incompatible with modern SSD disks and has been deprecated.
+- **Encrypt**: The replacement File Encryption plugin is built by CMake. Its archive and
+  `.salenc` methods need the matching 7-Zip and OpenSSL runtimes; see
+  [its build and test guide](../src/plugins/encrypt/README.md).
 - **UnRAR**: RAR handling is statically linked into `salunrar.dll` from vendored [RARLAB UnRAR source](https://www.rarlab.com/rar_add.htm), which is source-available/freeware for handling RAR archives and is not GPL/OSI-free.
 - **FTP**: Missing [OpenSSL](https://www.openssl.org/) libraries (solvable, open source).
 - **WinSCP**: Requires Embarcadero C++ Builder to build.
@@ -74,6 +76,38 @@ cmake --build build --config Release --target ALL_BUILD utfnames salbreak regpar
 ```
 
 The old Portables plugin Visual Studio project was removed without a separate dev-tool replacement because the normal CMake plugin build already covers `plugin_portables` and its English language file. `packages.config` is still used by `cmake/sal_nuget.cmake` to restore the WebView2 SDK for the CMake build.
+
+## File-conflict regression tests
+
+With the default `BUILD_TESTING=ON`, `file_conflict_tests` is built by `ALL_BUILD`
+and registered with CTest. Run it with:
+
+```bash
+cmake --build build --config Debug --target file_conflict_tests
+ctest --test-dir build -C Debug --output-on-failure
+```
+
+The tests create uniquely named fixtures under `build/conflict-test-fixtures`.
+They cover numbered copy/move destinations, one/all scope, name-claim races,
+read-only originals, cancellation, Unicode and long paths. A forced copy/delete
+adapter covers cross-volume success/failure semantics without requiring another
+physical volume. GUI smoke tests should also exercise the real worker's copy and
+same-volume move branches. `IDD_FILECONFLICT_RENAME` is separate from the legacy
+overwrite dialogs so archive, directory-merge and viewer callers keep their
+existing response choices.
+
+On MSVC, CTest also runs `debug_heap_audit` and four
+`debug_heap_shutdown_*` cases against the Debug CRT in both configurations.
+They check clean shutdown, freed baseline allocations, real leaks and leaks
+hidden by equal allocation totals. The shutdown cases compile the production
+heap detector and verify its saved allocation report. The conflict test repeats
+2,000 transfers plus cancellation, failure and race paths, checks handle counts,
+and checks live CRT allocations in Debug.
+
+Debug Sally saves detected allocations to `%TEMP%/sally-heap-*.log` and shows the
+path in its shutdown warning. Clean audits remove their temporary report. Keep
+the report when investigating a warning: it contains allocation sizes and source
+locations even after the normal trace logger has shut down.
 
 ## Translations
 

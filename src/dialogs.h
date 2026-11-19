@@ -512,7 +512,7 @@ public:
     // wide themselves now. unicodeWnd=TRUE remains required for them to reach the screen.
     COverwriteDlg(HWND parent, const wchar_t* sourceName, const wchar_t* sourceAttr,
                   const wchar_t* targetName, const wchar_t* targetAttr, BOOL yesnocancel = FALSE,
-                  BOOL dirOverwrite = FALSE);
+                  BOOL dirOverwrite = FALSE, const wchar_t* renamePreview = NULL);
 
 protected:
     virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -521,6 +521,7 @@ protected:
     const wchar_t* SourceAttr;
     const wchar_t* TargetName;
     const wchar_t* TargetAttr;
+    const wchar_t* RenamePreview;
 };
 
 //

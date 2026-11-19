@@ -508,6 +508,13 @@ BOOL CFilesWindow::ReadDirectory(HWND parent, BOOL isRefresh)
                 }
 
                 //--- if the name is occupied in the array HiddenNames, we will discard it
+                if (!MatchesLiveFilter(st))
+                {
+                    if (isDir) HiddenDirsCount++;
+                    else HiddenFilesCount++;
+                    HiddenDirsFilesReason |= HIDDEN_REASON_FILTER;
+                    continue;
+                }
                 if (HiddenNames.Contains(isDir, st))
                 {
                     if (isDir)
@@ -988,6 +995,15 @@ BOOL CFilesWindow::ReadDirectory(HWND parent, BOOL isRefresh)
             }
 
             //--- if the name is occupied in the array HiddenNames, we will discard it
+            if (!MatchesLiveFilter(fileDataW.cFileName))
+            {
+                if (!dirWithSameNameExists)
+                {
+                    HiddenDirsCount++;
+                    HiddenDirsFilesReason |= HIDDEN_REASON_FILTER;
+                }
+                goto FIND_NEXT_WIN64_REDIRECTEDDIR;
+            }
             if (HiddenNames.Contains(TRUE, fileDataW.cFileName))
             {
                 if (!dirWithSameNameExists)
@@ -1080,6 +1096,12 @@ BOOL CFilesWindow::ReadDirectory(HWND parent, BOOL isRefresh)
                     }
 
                     //--- if the name is occupied in the array HiddenNames, we will discard it
+                    if (!MatchesLiveFilter(f->Name))
+                    {
+                        HiddenFilesCount++;
+                        HiddenDirsFilesReason |= HIDDEN_REASON_FILTER;
+                        continue;
+                    }
                     if (HiddenNames.Contains(FALSE, f->Name))
                     {
                         HiddenFilesCount++;
@@ -1129,6 +1151,12 @@ BOOL CFilesWindow::ReadDirectory(HWND parent, BOOL isRefresh)
                     }
 
                     //--- if the name is occupied in the array HiddenNames, we will discard it
+                    if (!MatchesLiveFilter(f->Name))
+                    {
+                        HiddenDirsCount++;
+                        HiddenDirsFilesReason |= HIDDEN_REASON_FILTER;
+                        continue;
+                    }
                     if (HiddenNames.Contains(TRUE, f->Name))
                     {
                         HiddenDirsCount++;
@@ -1350,6 +1378,12 @@ BOOL CFilesWindow::ReadDirectory(HWND parent, BOOL isRefresh)
                         }
 
                         //--- if the name is occupied in the array HiddenNames, we will discard it
+                        if (!MatchesLiveFilter(f->Name))
+                        {
+                            HiddenFilesCount++;
+                            HiddenDirsFilesReason |= HIDDEN_REASON_FILTER;
+                            continue;
+                        }
                         if (HiddenNames.Contains(FALSE, f->Name))
                         {
                             HiddenFilesCount++;
@@ -1373,6 +1407,12 @@ BOOL CFilesWindow::ReadDirectory(HWND parent, BOOL isRefresh)
                         }
 
                         //--- if the name is occupied in the array HiddenNames, we will discard it
+                        if (!MatchesLiveFilter(f->Name))
+                        {
+                            HiddenDirsCount++;
+                            HiddenDirsFilesReason |= HIDDEN_REASON_FILTER;
+                            continue;
+                        }
                         if (HiddenNames.Contains(TRUE, f->Name))
                         {
                             HiddenDirsCount++;
@@ -1618,6 +1658,8 @@ BOOL CFilesWindow::ReadDirectory(HWND parent, BOOL isRefresh)
                                         }
                                     }
                                     //--- if the name is occupied in the array HiddenNames, we will discard it
+                                    if (!MatchesLiveFilter(f->Name))
+                                        continue;
                                     if (HiddenNames.Contains(isDir, f->Name))
                                         continue;
                                     debugCount++;

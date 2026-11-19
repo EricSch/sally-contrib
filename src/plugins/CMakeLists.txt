@@ -8,6 +8,7 @@ add_subdirectory(7zip)
 
 # Core plugins
 add_subdirectory(checksum)
+add_subdirectory(encrypt)
 add_subdirectory(diskmap)
 add_subdirectory(ftp)
 add_subdirectory(nethood)

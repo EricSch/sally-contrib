@@ -118,14 +118,29 @@ public:
                      const wchar_t* targetName, const wchar_t* targetInfo,
                      bool dirOverwrite = false) override
     {
+        return ShowOverwrite(sourceName, sourceInfo, targetName, targetInfo, dirOverwrite, nullptr);
+    }
+
+    int AskOverwriteWithRename(const wchar_t* existingName, const wchar_t* existingInfo,
+                               const wchar_t* incomingName, const wchar_t* incomingInfo,
+                               const wchar_t* renamePreview) override
+    {
+        return ShowOverwrite(existingName, existingInfo, incomingName, incomingInfo, false, renamePreview);
+    }
+
+    int ShowOverwrite(const wchar_t* sourceName, const wchar_t* sourceInfo,
+                       const wchar_t* targetName, const wchar_t* targetInfo,
+                       bool dirOverwrite, const wchar_t* renamePreview)
+    {
         int ret = IDCANCEL;
-        void* data[6];
+        void* data[7];
         data[0] = &ret;
         data[1] = const_cast<wchar_t*>(sourceName);
         data[2] = const_cast<wchar_t*>(sourceInfo);
         data[3] = const_cast<wchar_t*>(targetName);
         data[4] = const_cast<wchar_t*>(targetInfo);
         data[5] = (void*)(DWORD_PTR)(dirOverwrite ? 1 : 0);
+        data[6] = const_cast<wchar_t*>(renamePreview);
         SendMessage(m_hProgressDlg, WM_USER_DIALOG, 1, (LPARAM)data);
         return ret;
     }

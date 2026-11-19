@@ -161,9 +161,25 @@ BOOL CFilesWindow::SwitchToTab(std::size_t index)
     BOOL ok = TRUE;
     if (SameLocation(outgoing, incoming))
     {
-        // A duplicate or a new tab at the same folder: only its settings and selection differ.
+        // Finish rebuilding the listing before restoring B's focus, scroll and selection.
         if (!SameSettings(outgoing, incoming))
-            ApplyTabSettings(incoming, TRUE);
+        {
+            ApplyTabSettings(incoming, FALSE);
+            RefreshDirectory();
+        }
+        int focus = 0;
+        const int count = Dirs->Count + Files->Count;
+        for (int i = 0; i < count; ++i)
+        {
+            const wchar_t* name = i < Dirs->Count ? Dirs->At(i).Name : Files->At(i - Dirs->Count).Name;
+            if (IsCaseSensitive() ? wcscmp(name, incoming.FocusedName.c_str()) == 0
+                                  : StrICmpW(name, incoming.FocusedName.c_str()) == 0)
+            {
+                focus = i;
+                break;
+            }
+        }
+        RefreshListBox(ListBox->GetXOffset(), incoming.TopIndex, focus, FALSE, FALSE);
     }
     else
     {

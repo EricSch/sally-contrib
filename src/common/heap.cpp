@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <crtdbg.h>
 #include <new>
+#include <optional>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -21,6 +22,7 @@
 #if defined(_DEBUG) && !defined(HEAP_DISABLE)
 
 #include "heap.h"
+#include "DebugHeapAudit.h"
 #include "lstrfix.h"
 #include "messages.h"
 
@@ -92,7 +94,7 @@ public:
         PreallocateMessagesDiagnosticStorage();
 
         // save memory state at the beginning
-        _CrtMemCheckpoint(&start_state);
+        Checkpoint.Capture();
         prev_reporting_hook = _CrtSetReportHook(OurReportingFunction);
         InitializeCriticalSection(&CriticalSection);
     }
@@ -101,7 +103,7 @@ public:
         // The tracker cannot leave its own std::wstring/vector allocations live while taking
         // the final CRT checkpoint or every registered module would look like a leak. Keep only
         // the loaded handles in untracked process-heap storage, then release all text ownership.
-        const SIZE_T usedModuleCount = UsedModules.size();
+        const SIZE_T usedModuleCount = UsedModules->size();
         HMODULE* loadedModules = usedModuleCount <= SIZE_MAX / sizeof(HMODULE)
                                      ? static_cast<HMODULE*>(HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
                                                                        usedModuleCount * sizeof(HMODULE)))
@@ -109,24 +111,25 @@ public:
         if (loadedModules != NULL)
         {
             for (SIZE_T i = 0; i < usedModuleCount; ++i)
-                loadedModules[i] = LoadLibraryExW(UsedModules[i].Name.c_str(), NULL, DONT_RESOLVE_DLL_REFERENCES);
+                loadedModules[i] = LoadLibraryExW((*UsedModules)[i].Name.c_str(), NULL, DONT_RESOLVE_DLL_REFERENCES);
         }
-        std::vector<CUsedModule>().swap(UsedModules);
+        // Even an empty MSVC Debug vector owns an iterator proxy. Swapping with
+        // a temporary creates a fresh proxy after the checkpoint and reports
+        // the detector itself as a leak. Destroy the complete container instead.
+        UsedModules.reset();
 
-        // get current memory state
-        _CrtMemState end_state;
-        _CrtMemCheckpoint(&end_state);
-
-        // check if there are any leaks
-        _CrtMemState diff;
-        if (_CrtMemDifference(&diff, &start_state, &end_state))
+        // Net totals can fall when baseline objects are freed, or stay unchanged
+        // while one allocation is replaced by a leaked one. Count actual live
+        // allocations after our pinned checkpoint instead of interpreting a net
+        // _CrtMemDifference as evidence of a leak.
+        sally::debug_heap::ReportFile report;
+        report.Open();
+        const auto audit = sally::debug_heap::Collect(Checkpoint,
+            sally::debug_heap::ReportFile::Write, &report);
+        if (audit.Complete && audit.Blocks == 0)
+            report.Discard();
+        else
         {
-            // print all unfreed blocks
-            _CrtMemDumpAllObjectsSince(&start_state);
-
-            // since we have the diff, let's also print it
-            _CrtMemDumpStatistics(&diff);
-
             // show warning messagebox
             MSG msg; // remove possibly buffered ESC key (not to close msgbox immediately)
             while (PeekMessageW(&msg, NULL, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE))
@@ -136,8 +139,13 @@ public:
             // and via the messages.h choke point, so a headless test reports the
             // leak on stderr instead of hanging forever at exit with nobody to click OK.
             extern int __MessagesShowW(HWND, const WCHAR*, const WCHAR*, UINT);
-            __MessagesShowW(NULL, L"Detected memory leaks!", L"Heap Message",
-                            MB_OK | MB_ICONINFORMATION | MB_SYSTEMMODAL);
+            wchar_t message[32768 + 128];
+            const wchar_t* summary = audit.Complete ? L"Detected memory leaks!" : L"Could not complete the memory leak audit.";
+            if (report.Name()[0] != L'\0')
+                swprintf_s(message, _countof(message), L"%ls\n\nAllocation report:\n%ls", summary, report.Name());
+            else
+                swprintf_s(message, _countof(message), L"%ls\n\nThe report could not be saved. Details were sent to debugger output.", summary);
+            __MessagesShowW(NULL, message, L"Heap Message", MB_OK | MB_ICONINFORMATION | MB_SYSTEMMODAL);
         }
         if (loadedModules != NULL)
         {
@@ -154,7 +162,7 @@ public:
     void AddUsedModule(const wchar_t* fileName)
     {
         EnterCriticalSection(&CriticalSection);
-        for (const CUsedModule& module : UsedModules)
+        for (const CUsedModule& module : *UsedModules)
         {
             if (_wcsicmp(module.Name.c_str(), fileName) == 0)
             {
@@ -164,7 +172,7 @@ public:
         }
         try
         {
-            UsedModules.push_back({fileName});
+            UsedModules->push_back({fileName});
         }
         catch (const std::bad_alloc&)
         {
@@ -183,10 +191,10 @@ private:
         std::wstring Name;
     };
 
-    _CrtMemState start_state;
+    sally::debug_heap::Checkpoint Checkpoint;
     _CRT_REPORT_HOOK prev_reporting_hook;
     CRITICAL_SECTION CriticalSection;
-    std::vector<CUsedModule> UsedModules;
+    std::optional<std::vector<CUsedModule>> UsedModules{std::in_place};
 } __GCHeapCheckLeaks;
 
 void AddModuleWithPossibleMemoryLeaks(const wchar_t* fileName)

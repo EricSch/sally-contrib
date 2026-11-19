@@ -1,8 +1,10 @@
-﻿// SPDX-FileCopyrightText: 2023 Open Salamander Authors
+// SPDX-FileCopyrightText: 2023 Open Salamander Authors
 // SPDX-FileCopyrightText: 2026 Sally Authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
+
+#include <atomic>
 
 #include "common/widepath.h"
 #include "common/find/FindDialogSeed.h"
@@ -21,7 +23,6 @@ struct FIND_LOG_ITEM
 };
 
 #define WM_USER_ADDLOG WM_APP + 210     // add an item to the log [FIND_LOG_ITEM* item, 0]
-#define WM_USER_ADDFILE WM_APP + 211    // [0, 0]
 #define WM_USER_SETREADING WM_APP + 212 // [0, 0] - request to repaint the status bar ("Reading:")
 #define WM_USER_BUTTONS WM_APP + 213    // call EnableButtons() yourself [HWND hButton]
 #define WM_USER_FLASHICON WM_APP + 214  // after activating the find, flash the status icon
@@ -188,15 +189,12 @@ struct CGrepData
     CFilterCriteria Criteria;
     int FileTypeMode;
     // control and data
-    BOOL StopSearch;    // the main thread sets this to terminate the grep thread
+    std::atomic<bool> StopSearch{false}; // the dialog asks the worker to stop
     BOOL SearchStopped; // has it been terminated or not?
     HWND HWindow;       // window the grep thread communicates with
     TIndirectArray<CSearchForData>* Data;
     CFoundFilesListView* FoundFilesListView; // found files are loaded here
-    // two criteria for updating the list view
-    int FoundVisibleCount;  // number of items displayed in the list view
-    DWORD FoundVisibleTick; // when it was last displayed
-    BOOL NeedRefresh;       // need to refresh the display (an item was added without being shown)
+    DWORD LastPathUpdate = 0; // worker-only, for status updates during directory enumeration
 
     CSearchingString* SearchingText;  // synchronized "Searching" text in the Find status bar
     CSearchingString* SearchingText2; // [optional] second text on the right; used for "Total: 35%"
@@ -761,6 +759,9 @@ protected:
     std::wstring FoundFilesDataTextBufferW; // for obtaining text from CFoundFilesData::GetTextW
     CFindTBHeader* TBHeader;
     BOOL SearchInProgress;
+    int FoundVisibleCount = 0; // dialog thread only
+    bool CloseWhenSearchEnds = false;
+    bool ReplyToCloseQueryWhenSearchEnds = false;
     BOOL CanClose; // the window can be closed (we are not inside a method of this object)
     HANDLE GrepThread;
     CGrepData GrepData;
@@ -790,7 +791,7 @@ protected:
     std::wstring FindNowText;
 
 public:
-    CStateOfFindCloseQueryEnum StateOfFindCloseQuery; // main thread asks the Find thread whether the window can close; unsynchronized, used only during shutdown, more than enough...
+    std::atomic<CStateOfFindCloseQueryEnum> StateOfFindCloseQuery; // shared with the main window during shutdown
 
 public:
     CFindDialog(HWND hCenterAgainst, const wchar_t* initPath);
@@ -842,6 +843,7 @@ protected:
 
     void StartSearch(WORD command);
     void StopSearch();
+    void FinishSearch();
 
     void BuildSerchForData(); // fills the SearchForData list
 

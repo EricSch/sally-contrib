@@ -1,0 +1,4 @@
+LIBRARY ENCRYPT.SPL
+EXPORTS
+    SalamanderPluginEntry
+    SalamanderPluginGetReqVer

@@ -11,6 +11,7 @@
 #pragma once
 
 #include "IFileSystem.h"
+#include "NumberedConflictName.h"
 #include "IWorkerObserver.h"
 #include "SnapshotOperationPlanner.h"
 #include "lang/lang.rh"
@@ -35,6 +36,7 @@ inline IFileSystem* OpExecFs()
 
 struct CFileOperationExecutionState
 {
+    bool RenameAllConflicts = false;
     bool OverwriteAll = false;
     bool SkipAllOverwrites = false;
     bool SkipAllErrors = false;
@@ -54,6 +56,7 @@ struct CFileOperationResult
     bool success = false;
     bool skipped = false;
     DWORD lastError = ERROR_SUCCESS;
+    std::wstring TargetPathW; // actual destination, including any conflict suffix
 };
 
 struct CDirectoryEntry
@@ -284,38 +287,97 @@ inline CFileOperationResult ExecuteRemoveDirectoryW(IWorkerObserver& observer,
     }
 }
 
-inline CFileOperationResult ExecuteCopyFileW(IWorkerObserver& observer,
-                                             const std::wstring& sourcePath,
-                                             const std::wstring& targetPath,
-                                             CFileOperationExecutionState& state)
+// Copy and cross-volume move both refuse replacement until the user explicitly
+// chooses overwrite. Numbered candidates always retain that exclusive behavior.
+inline CFileOperationResult ExecuteTransferFileW(IWorkerObserver& observer,
+                                                 const std::wstring& sourcePath,
+                                                 const std::wstring& targetPath,
+                                                 CFileOperationExecutionState& state,
+                                                 bool move)
 {
-    DWORD targetAttrs = OpExecFs()->GetFileAttributes(targetPath.c_str());
-    if (targetAttrs != INVALID_FILE_ATTRIBUTES)
-    {
-        if (!ConfirmOverwrite(observer, sourcePath, targetPath, state))
-            return observer.IsCancelled() ? ErrorResult(ERROR_CANCELLED) : SuccessResult(true);
-    }
-    CScopedReadonlyAttributeClear targetReadonly(targetPath, targetAttrs);
-
+    std::wstring target = targetPath;
+    sally::conflicts::NumberedTarget numberedTarget(targetPath);
+    bool rename = false;
+    bool overwrite = false;
     while (true)
     {
-        const FileResult copyResult = OpExecFs()->CopyFile(
-            sourcePath.c_str(), targetPath.c_str(), false);
-        if (copyResult.success)
-        {
-            targetReadonly.Commit();
-            return SuccessResult();
-        }
-
-        DWORD error = copyResult.errorCode;
         observer.WaitIfSuspended();
+        if (observer.IsCancelled())
+            return ErrorResult(ERROR_CANCELLED);
+        DWORD error = ERROR_SUCCESS;
+        DWORD attrs = OpExecFs()->GetFileAttributes(target.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES && !overwrite)
+        {
+            if (rename || state.RenameAllConflicts)
+                rename = true;
+            else if (state.SkipAllOverwrites)
+                return SuccessResult(true);
+            else if (state.OverwriteAll)
+                overwrite = true;
+            else
+            {
+                std::wstring preview;
+                const auto available = numberedTarget.FindAvailable(*OpExecFs(), observer, preview);
+                if (observer.IsCancelled())
+                    return ErrorResult(ERROR_CANCELLED);
+                const int answer = observer.AskOverwriteWithRename(target.c_str(), L"",
+                    sourcePath.c_str(), L"", available.success ? preview.c_str() : nullptr);
+                switch (answer)
+                {
+                case IDB_RENAMEALLCONFLICTS:
+                    state.RenameAllConflicts = true;
+                    [[fallthrough]];
+                case IDB_RENAMECONFLICT:
+                    rename = true;
+                    break;
+                case IDB_ALL:
+                    state.OverwriteAll = true;
+                    [[fallthrough]];
+                case IDYES:
+                    overwrite = true;
+                    break;
+                case IDB_SKIPALL:
+                    state.SkipAllOverwrites = true;
+                    [[fallthrough]];
+                case IDB_SKIP:
+                    return SuccessResult(true);
+                default:
+                    return ErrorResult(ERROR_CANCELLED);
+                }
+            }
+            if (rename)
+            {
+                const auto available = numberedTarget.FindAvailable(*OpExecFs(), observer, target);
+                error = available.errorCode;
+                attrs = INVALID_FILE_ATTRIBUTES;
+            }
+        }
+        if (error == ERROR_SUCCESS)
+        {
+            CScopedReadonlyAttributeClear readonly(target, overwrite ? attrs : INVALID_FILE_ATTRIBUTES);
+            MoveFlags flags = MoveFlags::CopyAllowed;
+            if (overwrite)
+                flags = flags | MoveFlags::ReplaceExisting;
+            const auto transferred = move
+                ? OpExecFs()->MoveFileWithFlags(sourcePath.c_str(), target.c_str(), flags)
+                : OpExecFs()->CopyFile(sourcePath.c_str(), target.c_str(), !overwrite);
+            if (transferred.success)
+            {
+                readonly.Commit();
+                CFileOperationResult result = SuccessResult();
+                result.TargetPathW = target;
+                return result;
+            }
+            error = transferred.errorCode;
+            if (sally::conflicts::IsNameCollision(error) && !overwrite)
+                continue; // A name was claimed after the preview; resolve it again.
+        }
         if (observer.IsCancelled())
             return ErrorResult(ERROR_CANCELLED);
         if (state.SkipAllErrors)
             return SuccessResult(true);
-
-        int response = AskFileError(observer, L"Error copying file", sourcePath, error);
-        switch (response)
+        const int answer = AskFileError(observer, move ? L"Error moving file" : L"Error copying file", target, error);
+        switch (answer)
         {
         case IDRETRY:
             break;
@@ -324,11 +386,18 @@ inline CFileOperationResult ExecuteCopyFileW(IWorkerObserver& observer,
             [[fallthrough]];
         case IDB_SKIP:
             return SuccessResult(true);
-        case IDCANCEL:
         default:
             return ErrorResult(error);
         }
     }
+}
+
+inline CFileOperationResult ExecuteCopyFileW(IWorkerObserver& observer,
+                                             const std::wstring& sourcePath,
+                                             const std::wstring& targetPath,
+                                             CFileOperationExecutionState& state)
+{
+    return ExecuteTransferFileW(observer, sourcePath, targetPath, state, false);
 }
 
 inline CFileOperationResult ExecuteMoveFileW(IWorkerObserver& observer,
@@ -336,51 +405,7 @@ inline CFileOperationResult ExecuteMoveFileW(IWorkerObserver& observer,
                                              const std::wstring& targetPath,
                                              CFileOperationExecutionState& state)
 {
-    DWORD targetAttrs = OpExecFs()->GetFileAttributes(targetPath.c_str());
-    const bool targetExists = targetAttrs != INVALID_FILE_ATTRIBUTES;
-    if (targetExists)
-    {
-        if (!ConfirmOverwrite(observer, sourcePath, targetPath, state))
-            return observer.IsCancelled() ? ErrorResult(ERROR_CANCELLED) : SuccessResult(true);
-    }
-    CScopedReadonlyAttributeClear targetReadonly(targetPath, targetAttrs);
-
-    MoveFlags flags = MoveFlags::CopyAllowed;
-    if (targetExists)
-        flags = flags | MoveFlags::ReplaceExisting;
-
-    while (true)
-    {
-        const FileResult moveResult = OpExecFs()->MoveFileWithFlags(
-            sourcePath.c_str(), targetPath.c_str(), flags);
-        if (moveResult.success)
-        {
-            targetReadonly.Commit();
-            return SuccessResult();
-        }
-
-        DWORD error = moveResult.errorCode;
-        observer.WaitIfSuspended();
-        if (observer.IsCancelled())
-            return ErrorResult(ERROR_CANCELLED);
-        if (state.SkipAllErrors)
-            return SuccessResult(true);
-
-        int response = AskFileError(observer, L"Error moving file", sourcePath, error);
-        switch (response)
-        {
-        case IDRETRY:
-            break;
-        case IDB_SKIPALL:
-            state.SkipAllErrors = true;
-            [[fallthrough]];
-        case IDB_SKIP:
-            return SuccessResult(true);
-        case IDCANCEL:
-        default:
-            return ErrorResult(error);
-        }
-    }
+    return ExecuteTransferFileW(observer, sourcePath, targetPath, state, true);
 }
 
 inline CFileOperationResult ExecuteDeleteFileW(IWorkerObserver& observer,

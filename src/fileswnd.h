@@ -862,6 +862,10 @@ public:
 
     CMaskGroup Filter;  // filter for the panel
     BOOL FilterEnabled; // is the filter enabled
+    HWND LiveFilterEdit = NULL;
+    std::wstring LiveFilterMask; // independent, temporary filter for this pane
+    void ApplyLiveFilter();
+    BOOL MatchesLiveFilter(const wchar_t* name) const;
 
     BOOL QuickSearchMode;           // Quick Search mode?
     short CaretHeight;              // it is set when measuring the font in CFilesWindow

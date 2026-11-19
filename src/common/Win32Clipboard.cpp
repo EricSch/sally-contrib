@@ -224,6 +224,27 @@ public:
         return ClipboardResult::Ok();
     }
 
+    uint32_t GetSequenceNumber() override
+    {
+        return ::GetClipboardSequenceNumber();
+    }
+
+    ClipboardResult ClearIfUnchanged(uint32_t sequence, bool& cleared) override
+    {
+        cleared = false;
+        if (sequence == 0)
+            return ClipboardResult::Ok();
+        ClipboardSession session;
+        if (!session.IsOpen())
+            return ClipboardResult::Error(GetLastError());
+        if (::GetClipboardSequenceNumber() != sequence)
+            return ClipboardResult::Ok();
+        if (!::EmptyClipboard())
+            return ClipboardResult::Error(GetLastError());
+        cleared = true;
+        return ClipboardResult::Ok();
+    }
+
     bool HasFormat(uint32_t format) override
     {
         return ::IsClipboardFormatAvailable(format) != FALSE;

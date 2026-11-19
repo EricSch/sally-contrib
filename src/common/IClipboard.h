@@ -48,6 +48,15 @@ public:
     // Clear clipboard contents
     virtual ClipboardResult Clear() = 0;
 
+    // A zero sequence means this backend cannot safely clear a prior snapshot.
+    virtual uint32_t GetSequenceNumber() { return 0; }
+    // Compare and clear while holding the clipboard lock. Changed contents stay intact.
+    virtual ClipboardResult ClearIfUnchanged(uint32_t sequence, bool& cleared)
+    {
+        cleared = false;
+        return ClipboardResult::Ok();
+    }
+
     // Check if clipboard has a specific format (platform-specific format ID)
     virtual bool HasFormat(uint32_t format) = 0;
 

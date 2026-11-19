@@ -37,8 +37,8 @@ namespace sally
             {
                 if (path.empty())
                 {
-                    records->ResetState();
-                    break;
+                    DestroyCopyMoveData(records);
+                    return false;
                 }
                 CCopyMoveRecord* record = nullptr;
                 try
@@ -47,20 +47,22 @@ namespace sally
                 }
                 catch (const std::bad_alloc&)
                 {
-                    records->ResetState();
-                    break;
+                    DestroyCopyMoveData(records);
+                    return false;
                 }
                 if (record == nullptr || !record->IsValid())
                 {
                     delete record;
-                    records->ResetState();
-                    break;
+                    DestroyCopyMoveData(records);
+                    return false;
                 }
                 records->Add(record);
                 if (!records->IsGood())
                 {
+                    delete record; // Add did not take ownership on failure.
                     records->ResetState();
-                    break;
+                    DestroyCopyMoveData(records);
+                    return false;
                 }
             }
 
