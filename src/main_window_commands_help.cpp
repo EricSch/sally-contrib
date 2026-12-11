@@ -4,6 +4,10 @@
 // CommentsTranslationProject: TRANSLATED
 
 #include "precomp.h"
+#include "common/commands/UserMenuComparison.h"
+#include "panel_item_commands.h"
+#include "command_actions_native.h"
+#include "command_actions_plugins.h"
 #include "common/ApplicationAppearance.h"
 #include "SallyUrls.h"
 #include "supporter/Win32SupporterUi.h"
@@ -29,7 +33,6 @@ RECT SanitizeMainWindowNormalRect(RECT rect);
 #include "windows_terminal_ui.h"
 #include "common/IRegistry.h"
 #include <shlwapi.h>
-#undef PathIsPrefix // otherwise conflicts with CSalamanderGeneral::PathIsPrefix
 
 #include "web_help_url.h"
 #include "stswnd.h"
@@ -117,7 +120,8 @@ sally::undo::Focus GetUndoFocus(CMainWindow* main, HWND target)
 {
     if (target == nullptr || !IsWindow(target) || !IsChild(main->HWindow, target))
         return sally::undo::Focus::Other;
-    if (target == main->LeftPanel->GetListBoxHWND() || target == main->RightPanel->GetListBoxHWND())
+    if ((main->LeftPanel && main->LeftPanel->ListBox && target == main->LeftPanel->GetListBoxHWND()) ||
+        (main->RightPanel && main->RightPanel->ListBox && target == main->RightPanel->GetListBoxHWND()))
         return sally::undo::Focus::Panel;
     std::vector<wchar_t> name(32);
     for (;;)
@@ -134,14 +138,19 @@ sally::undo::Focus GetUndoFocus(CMainWindow* main, HWND target)
 }
 }
 
-void CMainWindow::UpdateUndoMenu(CMenuPopup* popup)
+BOOL CMainWindow::CanUndoTarget(HWND target)
 {
     // Opening the menu never asks the shell (see UndoItemEnabled); ExecuteUndo does, on demand.
-    const auto focus = GetUndoFocus(this, UndoMenuTarget);
+    const auto focus = GetUndoFocus(this, target);
     const bool busy = HasLockedUI() || UndoInProgress || OperationsQueue.GetNumOfOperations() != 0 ||
                       ProgressDlgArray.RemoveFinishedDlgs() != 0;
-    const bool textCanUndo = focus == sally::undo::Focus::Text && SendMessageW(UndoMenuTarget, EM_CANUNDO, 0, 0) != 0;
-    popup->EnableItem(CM_UNDO, FALSE, sally::undo::UndoItemEnabled(focus, textCanUndo, busy));
+    const bool textCanUndo = focus == sally::undo::Focus::Text && SendMessageW(target, EM_CANUNDO, 0, 0) != 0;
+    return sally::undo::UndoItemEnabled(focus, textCanUndo, busy);
+}
+
+void CMainWindow::UpdateUndoMenu(CMenuPopup* popup)
+{
+    popup->EnableItem(CM_UNDO, FALSE, CanUndoTarget(UndoMenuTarget));
 }
 
 void CMainWindow::ExecuteUndo(HWND target)
@@ -1271,12 +1280,28 @@ LRESULT
 CMainWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     SLOW_CALL_STACK_MESSAGE4("CMainWindow::WindowProc(0x%X, 0x%IX, 0x%IX)", uMsg, wParam, lParam);
+    const sally::commands::MainActionTargetScope targetScope(*this, uMsg);
+    if (FolderTrees && uMsg == WM_DEVICECHANGE &&
+        (wParam == DBT_DEVICEARRIVAL || wParam == DBT_DEVICEREMOVECOMPLETE))
+    {
+        unsigned drives = ~0u;
+        const auto* header = reinterpret_cast<const DEV_BROADCAST_HDR*>(lParam);
+        if (header && header->dbch_size >= sizeof(DEV_BROADCAST_VOLUME) && header->dbch_devicetype == DBT_DEVTYP_VOLUME)
+            drives = reinterpret_cast<const DEV_BROADCAST_VOLUME*>(header)->dbcv_unitmask;
+        FolderTrees->DeviceChanged(drives);
+    }
+    if (FolderTrees && (uMsg == FolderTreeMessage() || (uMsg == WM_TIMER && wParam == FolderTreeTimer)))
+    {
+        FolderTrees->Poll();
+        return 0;
+    }
     if (uMsg == Sally::Appearance::RequestMessage())
         return UpdateCheck::HandleAppearanceRequest(HWindow, wParam);
     switch (uMsg)
     {
     case WM_CREATE:
     {
+        Plugins.ServiceQueue.Attach(reinterpret_cast<std::uintptr_t>(HWindow));
         Sally::Appearance::SetWindowIcon(HWindow, HInstance, Configuration.GetMainWindowIconIndex());
         SHChangeNotifyInitialize(); // request receiving Shell Notifications
 
@@ -1853,7 +1878,8 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         // let the existing caret hide (or show again) so it does not distract the user
         if (uMsg == WM_USER_ENTERMENULOOP)
             UndoMenuTarget = GetFocus();
-        CancelPanelsUI(); // cancel QuickSearch and QuickEdit
+        if (!(NamedActions && NamedActions->OwnsPaletteFocus()))
+            CancelPanelsUI();
         if (EditMode)
         {
             if (uMsg == WM_USER_ENTERMENULOOP)
@@ -2187,6 +2213,7 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         BOOL oldPanelZoom = Configuration.ShowPanelZoom;
         BOOL oldShowTabBar = Configuration.ShowTabBar;
         int oldThemeMode = Configuration.ThemeMode;
+        BOOL oldTreeFilesShowFolders = Configuration.TreeFilesShowFolders;
 
         UserMenuIconBkgndReader.ResetSysColorsChanged(); // now, we start watching system color changes (icon reload required)
         BOOL readingUMIcons = UserMenuIconBkgndReader.IsReadingIcons();
@@ -2274,6 +2301,8 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             UpdateCheck::AppearanceChanged(HWindow);
 
             // tell both panels they need to refresh
+            if (FolderTrees && oldTreeFilesShowFolders != Configuration.TreeFilesShowFolders)
+                FolderTrees->ApplyTreeFilesShowFolders(Configuration.TreeFilesShowFolders != FALSE);
             LeftPanel->RefreshForConfig();
             RightPanel->RefreshForConfig();
 
@@ -2290,6 +2319,7 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             oldPanelZoom = Configuration.ShowPanelZoom;
             oldShowTabBar = Configuration.ShowTabBar;
             oldThemeMode = Configuration.ThemeMode;
+            oldTreeFilesShowFolders = Configuration.TreeFilesShowFolders;
             oldUseCustomPanelFont = UseCustomPanelFont;
             oldLogFont = LogFont;
         });
@@ -2393,8 +2423,24 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         break;
     }
 
+    case sally::commands::MainActionDispatchMessage:
+        if (NamedActions)
+            NamedActions->Deliver();
+        return 0;
+
+    case sally::commands::MainActionTargetMessage:
+        if (NamedActions) NamedActions->DeliverTarget(wParam, lParam);
+        return 0;
+
+    case sally::commands::PluginActionMetadataMessage:
+        if (NamedActions && NamedActions->PluginService())
+            NamedActions->PluginService()->DeliverMetadata();
+        return 0;
+
     case WM_COMMAND:
     {
+        if (sally::commands::RouteMainActionCommand(*this, wParam, lParam))
+            return 0;
         if (HelpMode && (HWND)lParam == NULL && LOWORD(wParam) != CM_HELP_CONTEXT)
         {
             DWORD id = LOWORD(wParam);
@@ -2458,8 +2504,44 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             return 0;
         }
 
+        if (!HelpMode && activePanel->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree && RequiresPanelItems(LOWORD(wParam))) return 0;
+
         // exit quick-search mode
-        if (LOWORD(wParam) != CM_ACTIVEREFRESH &&         // except refresh in the active panel
+        if (!HelpMode && FolderTrees)
+        {
+            auto* commandPanel = activePanel;
+            switch (LOWORD(wParam))
+            {
+            case CM_LEFTREFRESH:
+            case CM_LEFTNAME:
+            case CM_LEFTTIME:
+            case CM_LEFTSIZE:
+            case CM_LEFTEXT:
+            case CM_LEFTATTR:
+            case CM_LROOTDIR:
+            case CM_LPARENTDIR:
+            case CM_LBACK:
+            case CM_LFORWARD:
+                commandPanel = LeftPanel;
+                break;
+            case CM_RIGHTREFRESH:
+            case CM_RIGHTNAME:
+            case CM_RIGHTTIME:
+            case CM_RIGHTSIZE:
+            case CM_RIGHTEXT:
+            case CM_RIGHTATTR:
+            case CM_RROOTDIR:
+            case CM_RPARENTDIR:
+            case CM_RBACK:
+            case CM_RFORWARD:
+                commandPanel = RightPanel;
+                break;
+            }
+            if (FolderTrees->Command(commandPanel, LOWORD(wParam)))
+                return 0;
+        }
+        if (!PanelSortCommand(LOWORD(wParam)) &&
+            LOWORD(wParam) != CM_ACTIVEREFRESH &&         // except refresh in the active panel
             LOWORD(wParam) != CM_LEFTREFRESH &&           // except refresh in the left panel
             LOWORD(wParam) != CM_RIGHTREFRESH &&          // except refresh in the right panel
             (HIWORD(wParam) == 0 || HIWORD(wParam) == 1)) // only from menu or accelerator
@@ -2577,243 +2659,96 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
                 activePanel->UserWorkedOnThisPath = TRUE;
                 activePanel->StoreSelection(); // save selection for Restore Selection command
 
-                CUserMenuAdvancedData userMenuAdvancedData;
-
-                std::wstring& list = userMenuAdvancedData.ListOfSelNames;
-                BOOL smallBuf = FALSE;
-                if (activePanel->SelectedCount > 0)
+                const auto subject = activePanel->CaptureActionSubject(atCopy);
+                if (!activePanel->ActionSubjectCurrent(subject))
+                    return 0;
+                CUserMenuAdvancedData userMenuAdvancedData{};
+                CUMDataFromPanel data(activePanel);
+                bool namesOverflow = false, fullOverflow = false;
+                userMenuAdvancedData.ListOfSelNamesIsEmpty = subject.Selection.Items.empty() && !subject.Root;
+                userMenuAdvancedData.ListOfSelFullNamesIsEmpty = userMenuAdvancedData.ListOfSelNamesIsEmpty;
+                const auto append = [&](std::wstring& output, const std::wstring& value, bool& overflow)
                 {
-                    int count = activePanel->Files->Count + activePanel->Dirs->Count;
-                    int i;
-                    for (i = 0; i < count; i++)
+                    if (!overflow && !AppendUserMenuArgument(output, value.c_str(), value.size(), USRMNUARGS_MAXLEN - 1))
                     {
-                        CFileData* file = (i < activePanel->Dirs->Count) ? &activePanel->Dirs->At(i) : &activePanel->Files->At(i - activePanel->Dirs->Count);
-                        if (file->Selected)
-                        {
-                            if (!AppendUserMenuArgument(list, file->Name, file->NameLen, USRMNUARGS_MAXLEN - 1))
-                                break;
-                        }
+                        output.clear();
+                        overflow = true;
                     }
-                    if (i < count)
-                        smallBuf = TRUE;
-                }
-                else // take the focused item
+                };
+                for (const auto& item : subject.Selection.Items)
                 {
-                    BOOL subDir;
-                    if (activePanel->Dirs->Count > 0)
-                        subDir = (wcscmp(activePanel->Dirs->At(0).Name, L"..") == 0);
-                    else
-                        subDir = FALSE;
-                    int index = activePanel->GetCaretIndex();
-                    if (index >= 0 && index < activePanel->Files->Count + activePanel->Dirs->Count &&
-                        (index != 0 || !subDir))
-                    {
-                        CFileData* file = (index < activePanel->Dirs->Count) ? &activePanel->Dirs->At(index) : &activePanel->Files->At(index - activePanel->Dirs->Count);
-                        if (!AppendUserMenuArgument(list, file->Name, file->NameLen, USRMNUARGS_MAXLEN - 1))
-                            smallBuf = TRUE;
-                    }
+                    append(userMenuAdvancedData.ListOfSelNames, item.NameW, namesOverflow);
+                    std::wstring full = subject.Selection.SourcePathW;
+                    SalPathAppendW(full, item.NameW.c_str());
+                    append(userMenuAdvancedData.ListOfSelFullNames, full, fullOverflow);
                 }
-                if (smallBuf)
+                if (subject.Root)
                 {
-                    list.clear(); // the expanded command cannot carry the complete selection
-                    userMenuAdvancedData.ListOfSelNamesIsEmpty = FALSE;
+                    append(userMenuAdvancedData.ListOfSelNames, subject.AbsoluteFolder, namesOverflow);
+                    append(userMenuAdvancedData.ListOfSelFullNames, subject.AbsoluteFolder, fullOverflow);
                 }
-                else
-                {
-                    userMenuAdvancedData.ListOfSelNamesIsEmpty = list.empty();
-                }
-
-                std::wstring& listFull = userMenuAdvancedData.ListOfSelFullNames;
-                smallBuf = FALSE;
-                if (activePanel->SelectedCount > 0)
-                {
-                    int count = activePanel->Files->Count + activePanel->Dirs->Count;
-                    int i;
-                    for (i = 0; i < count; i++)
-                    {
-                        CFileData* file = (i < activePanel->Dirs->Count) ? &activePanel->Dirs->At(i) : &activePanel->Files->At(i - activePanel->Dirs->Count);
-                        if (file->Selected)
-                        {
-                            std::wstring fullName = activePanel->GetPathW();
-                            SalPathAppendW(fullName, file->Name);
-                            if (!AppendUserMenuArgument(listFull, fullName.c_str(), fullName.length(), USRMNUARGS_MAXLEN - 1))
-                                break;
-                        }
-                    }
-                    if (i < count)
-                        smallBuf = TRUE;
-                }
-                else // take the focused item
-                {
-                    BOOL subDir;
-                    if (activePanel->Dirs->Count > 0)
-                        subDir = (wcscmp(activePanel->Dirs->At(0).Name, L"..") == 0);
-                    else
-                        subDir = FALSE;
-                    int index = activePanel->GetCaretIndex();
-                    if (index >= 0 && index < activePanel->Files->Count + activePanel->Dirs->Count &&
-                        (index != 0 || !subDir))
-                    {
-                        CFileData* file = (index < activePanel->Dirs->Count) ? &activePanel->Dirs->At(index) : &activePanel->Files->At(index - activePanel->Dirs->Count);
-                        std::wstring fullName = activePanel->GetPathW();
-                        SalPathAppendW(fullName, file->Name);
-                        if (!AppendUserMenuArgument(listFull, fullName.c_str(), fullName.length(), USRMNUARGS_MAXLEN - 1))
-                        {
-                            smallBuf = TRUE;
-                        }
-                    }
-                }
-                if (smallBuf)
-                {
-                    listFull.clear(); // the expanded command cannot carry the complete selection
-                    userMenuAdvancedData.ListOfSelFullNamesIsEmpty = FALSE;
-                }
-                else
-                {
-                    userMenuAdvancedData.ListOfSelFullNamesIsEmpty = listFull.empty();
-                }
-
-                if (LeftPanel->Is(ptDisk))
+                const auto readableDisk = [&](CFilesWindow* panel) {
+                    return panel->Is(ptDisk) && (!FolderTrees || !FolderTrees->HasErrorView(panel));
+                };
+                if (readableDisk(LeftPanel))
                 {
                     userMenuAdvancedData.FullPathLeft = LeftPanel->GetPathW();
                     SalPathAddBackslashW(userMenuAdvancedData.FullPathLeft);
                 }
-                else
-                    userMenuAdvancedData.FullPathLeft.clear();
-                if (RightPanel->Is(ptDisk))
+                if (readableDisk(RightPanel))
                 {
                     userMenuAdvancedData.FullPathRight = RightPanel->GetPathW();
                     SalPathAddBackslashW(userMenuAdvancedData.FullPathRight);
                 }
-                else
-                    userMenuAdvancedData.FullPathRight.clear();
-                userMenuAdvancedData.FullPathInactive = (activePanel == LeftPanel) ? &userMenuAdvancedData.FullPathRight : &userMenuAdvancedData.FullPathLeft;
-
-                userMenuAdvancedData.CompareName1.clear();
-                userMenuAdvancedData.CompareName2.clear();
-                userMenuAdvancedData.CompareNamesAreDirs = FALSE;
-                userMenuAdvancedData.CompareNamesReversed = FALSE;
-                CFilesWindow* inactivePanel = (activePanel == LeftPanel) ? RightPanel : LeftPanel;
-                CFileData* f1 = NULL;
-                CFileData* f2 = NULL;
-                BOOL f2FromInactPanel = FALSE;
-                int focus = activePanel->GetCaretIndex();
-                BOOL focusOnUpDir = (focus == 0 && activePanel->Dirs->Count > 0 &&
-                                     wcscmp(activePanel->Dirs->At(0).Name, L"..") == 0);
-                int indexes[3];
-                int selCount = activePanel->GetSelItems(3, indexes); // interested in: 0-2=number selected, 3=more than two
-                int tgtIndexes[2];
-                int tgtSelCount = inactivePanel->Is(ptDisk) ? inactivePanel->GetSelItems(2, tgtIndexes) : 0; // interested in: 0-1=number selected, 2=more than one
-                if (selCount == 2)                                                                           // two selected items in the source panel
+                userMenuAdvancedData.FullPathInactive = activePanel == LeftPanel ? &userMenuAdvancedData.FullPathRight : &userMenuAdvancedData.FullPathLeft;
+                auto* other = GetOtherPanel(activePanel);
+                const auto peer = other->CaptureActionSubject(atCopy);
+                const bool peerEligible = readableDisk(other) && other->ActionSubjectCurrent(peer);
+                const auto capture = [](CFilesWindow* panel, const sally::commands::PanelActionSubject& owned)
                 {
-                    if ((indexes[0] < activePanel->Dirs->Count) == (indexes[1] < activePanel->Dirs->Count)) // both items are files/directories
+                    sally::commands::UserMenuComparisonPanel result;
+                    if (!panel->Is(ptDisk)) return result;
+                    const auto item = [](const std::wstring& parent, const CSnapshotItem& value)
                     {
-                        f1 = (indexes[0] < activePanel->Dirs->Count) ? &activePanel->Dirs->At(indexes[0]) : &activePanel->Files->At(indexes[0] - activePanel->Dirs->Count);
-                        f2 = (indexes[1] < activePanel->Dirs->Count) ? &activePanel->Dirs->At(indexes[1]) : &activePanel->Files->At(indexes[1] - activePanel->Dirs->Count);
-                        userMenuAdvancedData.CompareNamesAreDirs = (indexes[0] < activePanel->Dirs->Count);
-                    }
-                }
-                else
+                        std::wstring path = parent;
+                        SalPathAppendW(path, value.NameW.c_str());
+                        return sally::commands::UserMenuFile{std::move(path), value.NameW, value.IsDir};
+                    };
+                    if (owned.Tree || panel->GetSelCount())
+                        for (const auto& value : owned.Selection.Items)
+                            result.Selected.push_back(item(owned.Selection.SourcePathW, value));
+                    const auto focused = owned.Tree ? owned : panel->CaptureActionSubject(atCopy, 1);
+                    if (focused.Selection.Items.size() == 1)
+                        result.Focused = item(focused.Selection.SourcePathW, focused.Selection.Items.front());
+                    return result;
+                };
+                const auto sourceComparison = capture(activePanel, subject);
+                auto targetComparison = peerEligible ? capture(other, peer) : sally::commands::UserMenuComparisonPanel{};
+                const auto* first = sourceComparison.Selected.empty() ?
+                    (sourceComparison.Focused ? &*sourceComparison.Focused : nullptr) : &sourceComparison.Selected.front();
+                if (first && peerEligible && !peer.Tree)
                 {
-                    if (selCount == 1) // one selected item in the source panel
-                    {
-                        f1 = (indexes[0] < activePanel->Dirs->Count) ? &activePanel->Dirs->At(indexes[0]) : &activePanel->Files->At(indexes[0] - activePanel->Dirs->Count);
-                        userMenuAdvancedData.CompareNamesAreDirs = (indexes[0] < activePanel->Dirs->Count);
-                        if (!focusOnUpDir && focus != indexes[0] && tgtSelCount != 1)
+                    auto& rows = first->IsDirectory ? *other->Dirs : *other->Files;
+                    for (int i = 0; i < rows.Count; ++i)
+                        if (first->Name == rows.At(i).Name || (!other->IsCaseSensitive() && StrICmpW(first->Name.c_str(), rows.At(i).Name) == 0))
                         {
-                            if ((focus < activePanel->Dirs->Count) == userMenuAdvancedData.CompareNamesAreDirs) // both items are files/directories
-                            {
-                                f2 = (focus < activePanel->Dirs->Count) ? &activePanel->Dirs->At(focus) : &activePanel->Files->At(focus - activePanel->Dirs->Count);
-                            }
+                            std::wstring path = peer.Location;
+                            SalPathAppendW(path, rows.At(i).Name);
+                            targetComparison.Matching = sally::commands::UserMenuFile{std::move(path), rows.At(i).Name, first->IsDirectory};
+                            break;
                         }
-                    }
-                    else
-                    {
-                        if (selCount == 0) // no selected item in the source panel, take the focus
-                        {
-                            if (!focusOnUpDir)
-                            {
-                                if (focus >= 0 && focus < activePanel->Dirs->Count + activePanel->Files->Count)
-                                {
-                                    f1 = (focus < activePanel->Dirs->Count) ? &activePanel->Dirs->At(focus) : &activePanel->Files->At(focus - activePanel->Dirs->Count);
-                                    userMenuAdvancedData.CompareNamesAreDirs = (focus < activePanel->Dirs->Count);
-                                }
-                            }
-                        }
-                    }
                 }
-                if (f1 != NULL && f2 == NULL)
-                {
-                    if (tgtSelCount == 1 &&
-                        (tgtIndexes[0] < inactivePanel->Dirs->Count) == userMenuAdvancedData.CompareNamesAreDirs) // both items are files/directories
-                    {
-                        f2 = (tgtIndexes[0] < inactivePanel->Dirs->Count) ? &inactivePanel->Dirs->At(tgtIndexes[0]) : &inactivePanel->Files->At(tgtIndexes[0] - inactivePanel->Dirs->Count);
-                        f2FromInactPanel = TRUE;
-                    }
-                    else
-                    {
-                        if (inactivePanel->Is(ptDisk))
-                        {
-                            int c = inactivePanel->Dirs->Count + inactivePanel->Files->Count;
-                            int i;
-                            for (i = 0; i < c; i++)
-                            {
-                                CFileData* f = (i < inactivePanel->Dirs->Count) ? &inactivePanel->Dirs->At(i) : &inactivePanel->Files->At(i - inactivePanel->Dirs->Count);
-                                // wide: ANSI compare first (cheap), wide compare to
-                                // confirm - two different names outside the code page share one
-                                // StrICmp is wide over the only name.
-                                if (f->NameLen == f1->NameLen &&
-                                    StrICmpW(f->Name, f1->Name) == 0)
-                                {
-                                    if ((i < inactivePanel->Dirs->Count) == userMenuAdvancedData.CompareNamesAreDirs) // both items are files/directories
-                                    {
-                                        f2 = f;
-                                        f2FromInactPanel = TRUE;
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-                if (f1 != NULL)
-                {
-                    userMenuAdvancedData.CompareName1 = activePanel->GetPathW();
-                    SalPathAppendW(userMenuAdvancedData.CompareName1, f1->Name);
-                }
-                if (f2 != NULL)
-                {
-                    userMenuAdvancedData.CompareName2 = (f2FromInactPanel ? inactivePanel : activePanel)->GetPathW();
-                    SalPathAppendW(userMenuAdvancedData.CompareName2, f2->Name);
-                    if (f2FromInactPanel && inactivePanel == LeftPanel)
-                        userMenuAdvancedData.CompareNamesReversed = TRUE;
-                }
-                if (!userMenuAdvancedData.CompareName1.empty() &&
-                    userMenuAdvancedData.CompareName2.empty() && activePanel == RightPanel)
-                {
-                    userMenuAdvancedData.CompareNamesReversed = TRUE;
-                }
-
-                CUMDataFromPanel data(activePanel);
-                gEnvironment->SetCurrentDirectory(activePanel->GetPathW());
-                UserMenu(HWindow, LOWORD(wParam) - CM_USERMENU_MIN, GetNextFileFromPanel,
-                         &data, &userMenuAdvancedData);
+                const auto comparison = sally::commands::ResolveUserMenuComparison(sourceComparison, targetComparison, activePanel == RightPanel);
+                userMenuAdvancedData.CompareName1 = comparison.First;
+                userMenuAdvancedData.CompareName2 = comparison.Second;
+                userMenuAdvancedData.CompareNamesAreDirs = comparison.Directories;
+                userMenuAdvancedData.CompareNamesReversed = comparison.Reversed;
+                if (!activePanel->ActionSubjectCurrent(subject) || (peerEligible && !other->ActionSubjectCurrent(peer)))
+                    return 0;
+                gEnvironment->SetCurrentDirectory(subject.Location.c_str());
+                UserMenu(HWindow, LOWORD(wParam) - CM_USERMENU_MIN, GetNextFileFromPanel, &data, &userMenuAdvancedData);
                 SetCurrentDirectoryToSystem();
             }
-            return 0;
-        }
-
-        if (LOWORD(wParam) >= CM_VIEWWITH_MIN && LOWORD(wParam) <= CM_VIEWWITH_MAX)
-        {
-            activePanel->UserWorkedOnThisPath = TRUE;
-            activePanel->OnViewFileWith(LOWORD(wParam) - CM_VIEWWITH_MIN);
-            return 0;
-        }
-
-        if (LOWORD(wParam) >= CM_EDITWITH_MIN && LOWORD(wParam) <= CM_EDITWITH_MAX)
-        {
-            activePanel->UserWorkedOnThisPath = TRUE;
-            activePanel->OnEditFileWith(LOWORD(wParam) - CM_EDITWITH_MIN);
             return 0;
         }
 
@@ -3202,6 +3137,14 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             }
 
             EndStopRefresh(); // snooper starts again now
+            if (dlg.GetRefreshPanels() && !StopRefresh && !SnooperSuspended)
+            {
+                // The refresh requests above were suspended by this command.
+                // Complete them before admitting a new palette origin, rather
+                // than letting the 200 ms resume timer mutate its destination.
+                SendMessage(LeftPanel->HWindow, WM_USER_SM_END_NOTIFY_DELAYED, 0, 0);
+                SendMessage(RightPanel->HWindow, WM_USER_SM_END_NOTIFY_DELAYED, 0, 0);
+            }
             return 0;
         }
 
@@ -4188,6 +4131,8 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         }
 
         case CM_COMPAREDIRS:
+            if (LeftPanel->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree ||
+                RightPanel->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree) return 0;
         {
             // currently we support only ptDisk<->ptDisk, ptDisk<->ptZIPArchive and ptZIPArchive<->ptZIPArchive
             //if (LeftPanel->Is(ptPluginFS) || RightPanel->Is(ptPluginFS))
@@ -4576,6 +4521,10 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         case CM_TAB_TOGGLEBAR:
         case CM_TAB_RENAME:
         case CM_TAB_LOCK:
+        case CM_TAB_SYNCHRONIZE: case CM_TAB_SYNC_STOP: case CM_TAB_SHOWFOLDERS:
+    case CM_TAB_SYNC_MARKER: case CM_TAB_SYNC_RETURN: case CM_TAB_SYNC_RETRY: case CM_TAB_TREE:
+        case CM_TAB_PARTNER:
+        case CM_TAB_COLOR:
         case CM_TAB_MOVELEFT:
         case CM_TAB_MOVERIGHT:
         {
@@ -4585,6 +4534,7 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
 
         case CM_SWAPPANELS:
         {
+            ++ActionContextGeneration;
             // swap panels
             CFilesWindow* swap = LeftPanel;
             LeftPanel = RightPanel;
@@ -5147,6 +5097,9 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             for (std::size_t i = 0; i < panel->Tabs.Count(); i++)
                 closableOthers = closableOthers || (i != panel->Tabs.Active() && !panel->Tabs.At(i).Locked);
             popup->EnableItem(CM_TAB_CLOSEOTHERS, FALSE, closableOthers);
+            popup->EnableItem(CM_TAB_SYNC_RETURN, FALSE, FolderTrees && FolderTrees->HasErrorView(panel));
+            popup->EnableItem(CM_TAB_NEW, FALSE, !FolderTrees || !FolderTrees->HasErrorView(panel));
+            popup->EnableItem(CM_TAB_DUPLICATE, FALSE, !FolderTrees || !FolderTrees->HasErrorView(panel));
             popup->EnableItem(CM_TAB_REOPEN, FALSE, panel->Tabs.CanReopen());
             popup->EnableItem(CM_TAB_NEXT, FALSE, several);
             popup->EnableItem(CM_TAB_PREV, FALSE, several);
@@ -5334,6 +5287,7 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             break;
         }
         }
+        sally::commands::MainActions(*this).UpdateMenuLabels(*popup);
         return 0;
     }
 
@@ -5901,7 +5855,7 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             // and then was closed using Cancel, Salamander would lose focus from the panel.
             // The main window is disabled at the time messages like WM_ACTIVATE or WM_SETFOCUS arrive, and the focus is received by Microsoft IME-supported popups.
             BOOL enabled = (BOOL)wParam;
-            if (enabled)
+            if (enabled && (!NamedActions || !NamedActions->OwnsPaletteFocus()))
             {
                 HWND hFocused = GetFocus();
                 HWND hPanelListbox = NULL;
@@ -5932,7 +5886,7 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         if (active != WA_INACTIVE)
             BringLockedUIToolWnd();
 
-        if (active == WA_ACTIVE || active == WA_CLICKACTIVE)
+        if ((active == WA_ACTIVE || active == WA_CLICKACTIVE) && (!NamedActions || !NamedActions->OwnsPaletteFocus()))
         {
             SetWindowTitle(); // refresh an acknowledgement changed in the standalone helper
             if (!EditMode)
@@ -5956,59 +5910,27 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
     }
 
     case WM_USER_POSTCMDORUNLOADPLUGIN:
-    {
-        CPluginData* data = Plugins.GetPluginData((CPluginInterfaceAbstract*)wParam);
-        if (data != NULL && data->GetLoaded())
-        {
-            if (lParam == 0)
-                data->ShouldUnload = TRUE; // set the flag to unload the plugin
-            else
-            {
-                if (lParam == 1)
-                    data->ShouldRebuildMenu = TRUE; // set the flag to rebuild the plugin menu
-                else
-                    data->Commands.Add(static_cast<DWORD>(lParam - 2)); // add full salCmd/menuCmd (plugin IDs may exceed 16 bits)
-            }
-            ExecCmdsOrUnloadMarkedPlugins = TRUE; // inform Salamander to scan all plugin data
-        }
-        else
-        {
-            // may occur while waiting for Release(force==TRUE) method of the plugin to finish
-            //        TRACE_E("Unexpected situation in WM_USER_POSTCMDORUNLOADPLUGIN.");
-        }
-        return 0;
-    }
-
     case WM_USER_POSTMENUEXTCMD:
     {
-        CPluginData* data = Plugins.GetPluginData((CPluginInterfaceAbstract*)wParam);
-        if (data != NULL && data->GetLoaded())
+        if (lParam != 0) return 0;
+        const bool immediate = uMsg == WM_USER_POSTMENUEXTCMD;
+        sally::commands::PluginServiceQueue::Request request;
+        sally::commands::PluginActionLifetime::Lease lease;
+        const auto data = Plugins.TakeServiceRequest(wParam, HWindow, immediate, request, lease);
+        if (!data) return 0;
+        if (!immediate)
+            data->QueueServiceRequest(request.Command, std::move(request.MainOrigin));
+        else if (data->GetPluginInterfaceForMenuExt()->NotEmpty())
         {
-            if (data->GetPluginInterfaceForMenuExt()->NotEmpty())
-            {
-                CALL_STACK_MESSAGE4("CPluginInterfaceForMenuExt::ExecuteMenuItem(, , %d,) (%ls v. %ls)",
-                                    (int)lParam, data->DLLName.c_str(), data->Version.c_str());
-
-                // lower the thread priority to "normal" (so operations don't burden the system)
-                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
-
-                data->GetPluginInterfaceForMenuExt()->ExecuteMenuItem(NULL, HWindow, (int)lParam, 0);
-
-                // raise the thread priority again, the operation has finished
-                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-            }
-            else
-            {
-                TRACE_E("Plugin must have PluginInterfaceForMenuExt when "
-                        "calling CSalamanderGeneral::PostMenuExtCommand()!");
-            }
+            if (request.MainOrigin && (SalamanderBusy || !sally::commands::MainActions(*this).ValidateServiceOrigin(*request.MainOrigin))) return 0;
+            CALL_STACK_MESSAGE4("CPluginInterfaceForMenuExt::ExecuteMenuItem(, , %d,) (%ls v. %ls)",
+                                request.Command, data->DLLName.c_str(), data->Version.c_str());
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+            data->GetPluginInterfaceForMenuExt()->ExecuteMenuItem(NULL, HWindow, request.Command, 0);
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         }
         else
-        {
-            // it must be loaded because post-menu-ext-cmd was invoked from a loaded plugin...
-            // post-unload runs during "idle", so the unload couldn't have happened yet...
-            TRACE_E("Unexpected situation in WM_USER_POSTMENUEXTCMD.");
-        }
+            TRACE_E("Plugin must have PluginInterfaceForMenuExt when calling PostMenuExtCommand().");
         return 0;
     }
 
@@ -6278,6 +6200,13 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         break;
     }
 
+    case sally::commands::MainUserMenuExecuteMessage:
+    {
+        const auto request = reinterpret_cast<const sally::commands::MainUserMenuExecution*>(wParam);
+        if (request) ExecuteOwnedUserMenu(request->Choice, request->Files);
+        return 0;
+    }
+
     case WM_USER_USERMENUICONS_READY:
     {
         CUserMenuIconDataArr* bkgndReaderData = (CUserMenuIconDataArr*)wParam;
@@ -6291,6 +6220,7 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
             for (int i = 0; i < UserMenuItems->Count; i++)
                 UserMenuItems->At(i)->GetIconHandle(bkgndReaderData, TRUE);
             UserMenuIconBkgndReader.LeaveCSAfterUMIconsUpdate();
+            MarkUserMenuChanged();
             if (UMToolBar != NULL && UMToolBar->HWindow != NULL) // refresh the user menu toolbar
                 UMToolBar->CreateButtons();
         }
@@ -6389,6 +6319,9 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
 
     case WM_CLOSE:
     {
+        if (FolderTrees && FolderTrees->DeferClose(uMsg, wParam, lParam)) return 0;
+        if (NamedActions && NamedActions->DeferClose(uMsg, wParam, lParam))
+            return 0;
         PostMessage(HWindow, WM_USER_CLOSE_MAINWND, 0, 0);
         return 0;
     }
@@ -6517,6 +6450,21 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
     case WM_USER_CLOSE_MAINWND:
     case WM_USER_FORCECLOSE_MAINWND:
     {
+        if (FolderTrees && FolderTrees->DragProtected())
+        {
+            if (uMsg == WM_QUERYENDSESSION) return FALSE;
+            if ((uMsg == WM_USER_CLOSE_MAINWND || uMsg == WM_USER_FORCECLOSE_MAINWND) && FolderTrees->DeferClose(uMsg, wParam, lParam)) return 0;
+        }
+        if (NamedActions && NamedActions->HasActiveInvocations())
+        {
+            if (uMsg == WM_QUERYENDSESSION && !(lParam & ENDSESSION_CRITICAL))
+                return FALSE;
+            if (uMsg == WM_USER_CLOSE_MAINWND || uMsg == WM_USER_FORCECLOSE_MAINWND)
+            {
+                NamedActions->DeferClose(uMsg, wParam, lParam);
+                return 0;
+            }
+        }
         CALL_STACK_MESSAGE1("WM_USER_CLOSE_MAINWND::1");
 
         DWORD msgArrivalTime = GetTickCount(); // critical shutdown lasts 5s + 5s; if exceeded, we are killed, so we measure the time
@@ -6940,6 +6888,16 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         // declare a "critical shutdown" so all routines should respect it and terminate everything as quickly as possible
         CriticalShutdown = uMsg == WM_ENDSESSION && (lParam & ENDSESSION_CRITICAL) != 0;
 
+        // Freeze live tab locations before unloading archive/plugin backends.
+        // SaveConfig runs after CloseCurrentPath, when panels may already be disk
+        // parents; recapturing then would lose an escaped tab's archive location.
+        for (auto* panel : {LeftPanel, RightPanel})
+            if (panel)
+            {
+                panel->CaptureActiveTab();
+                panel->TabsClosingSnapshot = TRUE;
+            }
+
         // unload all plugins (paths in panels may point to fixed drives)
         SetDoNotLoadAnyPlugins(TRUE); // for now due to thumbnails
         if (!Plugins.UnloadAll(shutdown ? analysing.HWindow : HWindow))
@@ -6950,6 +6908,8 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
                 TRACE_I("WM_QUERYENDSESSION: cancelling shutdown: unable to unload all plugins");
 
         EXIT_WM_USER_CLOSE_MAINWND:
+            for (auto* panel : {LeftPanel, RightPanel})
+                if (panel) panel->TabsClosingSnapshot = FALSE;
             if (shutdown)
             {
                 GlobalSaveWaitWindow = NULL;
@@ -7234,7 +7194,13 @@ MENU_TEMPLATE_ITEM AddToSystemMenu[] =
         return 0;
     }
 
+    case WM_NCDESTROY:
+        Plugins.ServiceQueue.Detach(reinterpret_cast<std::uintptr_t>(HWindow));
+        break;
+
     case WM_DESTROY:
+        if (FolderTrees) FolderTrees->Closing();
+        Plugins.ServiceQueue.Detach(reinterpret_cast<std::uintptr_t>(HWindow));
         if (!UndoInProgress) // an undo dialog still holds the shell view; it is released at exit
             gShell->ReleaseShellUndoState();
     {

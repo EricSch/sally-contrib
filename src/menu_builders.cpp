@@ -1,4 +1,4 @@
-﻿// SPDX-FileCopyrightText: 2023 Open Salamander Authors
+// SPDX-FileCopyrightText: 2023 Open Salamander Authors
 // SPDX-FileCopyrightText: 2026 Sally Authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -6,6 +6,8 @@
 #include "common/supporter/Supporter.rh"
 
 #include "menu.h"
+#include "mainwnd.h"
+#include "command_actions_native.h"
 
 CMenuPopup MainMenu;
 CMenuPopup ArchiveMenu;
@@ -126,9 +128,11 @@ MENU_TEMPLATE_ITEM MainMenuTemplate[] =
 
         // Commands
         {MNTT_PB, IDS_MENU_CMD, MNTS_B | MNTS_I | MNTS_A, CML_COMMANDS, -1, 0, NULL},
+        {MNTT_IT, IDS_ACTION_PALETTE, MNTS_B | MNTS_I | MNTS_A, CM_COMMAND_PALETTE, -1, 0, NULL},
+        {MNTT_SP, -1, MNTS_B | MNTS_I | MNTS_A, 0, -1, 0, NULL},
         {MNTT_IT, IDS_MENU_CMD_CREATEDIR, MNTS_B | MNTS_I | MNTS_A, CM_CREATEDIR, IDX_TB_CREATEDIR, 0, &EnablerCreateDir},
         {MNTT_IT, IDS_MENU_CMD_CHANGEDIR, MNTS_I | MNTS_A, CM_ACTIVE_CHANGEDIR, IDX_TB_CHANGE_DIR, 0, NULL},
-        {MNTT_IT, IDS_MENU_CMD_COMPAREDIR, MNTS_I | MNTS_A, CM_COMPAREDIRS, IDX_TB_COMPAREDIR, 0, NULL},
+        {MNTT_IT, IDS_MENU_CMD_COMPAREDIR, MNTS_I | MNTS_A, CM_COMPAREDIRS, IDX_TB_COMPAREDIR, 0, &EnablerCompareDirectories},
         {MNTT_IT, IDS_MENU_CMD_OCCUPIED, MNTS_I | MNTS_A, CM_OCCUPIEDSPACE, -1, 0, &EnablerOccupiedSpace},
         {MNTT_IT, IDS_MENU_CMD_CALCDIRSIZES, MNTS_I | MNTS_A, CM_CALCDIRSIZES, -1, 0, &EnablerCalcDirSizes},
         //    {MNTT_IT,    IDS_MENU_CMD_MEMDIRSIZES,                     MNTS_A, CM_REMEMBERDIRSIZES,      -1,                      0,                 NULL},
@@ -174,7 +178,9 @@ MENU_TEMPLATE_ITEM MainMenuTemplate[] =
         {MNTT_PE},
         // panel tabs (the active panel's)
         {MNTT_PB, IDS_MENU_CMD_TABS, MNTS_B | MNTS_I | MNTS_A, CML_COMMANDS_TABS, -1, 0, NULL},
+        {MNTT_IT, IDS_TREE_TOGGLE, MNTS_B | MNTS_I | MNTS_A, CM_TAB_TREE, -1, 0, NULL},
         {MNTT_IT, IDS_MENU_TAB_NEW, MNTS_B | MNTS_I | MNTS_A, CM_TAB_NEW, -1, 0, NULL},
+        {MNTT_IT, IDS_SYNC_RETURN, MNTS_B | MNTS_I | MNTS_A, CM_TAB_SYNC_RETURN, -1, 0, NULL},
         {MNTT_IT, IDS_MENU_TAB_DUPLICATE, MNTS_B | MNTS_I | MNTS_A, CM_TAB_DUPLICATE, -1, 0, NULL},
         {MNTT_IT, IDS_MENU_TAB_OPENFOCUSED, MNTS_B | MNTS_I | MNTS_A, CM_TAB_OPENFOCUSED, -1, 0, &EnablerOnDisk},
         {MNTT_SP, -1, MNTS_B | MNTS_I | MNTS_A, 0, -1, 0, NULL},
@@ -189,6 +195,7 @@ MENU_TEMPLATE_ITEM MainMenuTemplate[] =
         {MNTT_SP, -1, MNTS_B | MNTS_I | MNTS_A, 0, -1, 0, NULL},
         {MNTT_IT, IDS_MENU_TAB_RENAME, MNTS_B | MNTS_I | MNTS_A, CM_TAB_RENAME, -1, 0, NULL},
         {MNTT_IT, IDS_MENU_TAB_LOCK, MNTS_B | MNTS_I | MNTS_A, CM_TAB_LOCK, -1, 0, NULL},
+        {MNTT_IT, IDS_MENU_TAB_COLOR, MNTS_B | MNTS_I | MNTS_A, CM_TAB_COLOR, -1, 0, NULL},
         {MNTT_SP, -1, MNTS_B | MNTS_I | MNTS_A, 0, -1, 0, NULL},
         {MNTT_IT, IDS_MENU_TAB_ALWAYSSHOW, MNTS_B | MNTS_I | MNTS_A, CM_TAB_TOGGLEBAR, -1, 0, NULL},
         {MNTT_PE},
@@ -314,6 +321,8 @@ MENU_TEMPLATE_ITEM FindMenuTemplate[] =
 
         // Commands
         {MNTT_PB, IDS_FFMENU_FILES_FIND, MNTS_B | MNTS_I | MNTS_A, CML_FIND_FIND, -1, 0, NULL},
+        {MNTT_IT, IDS_ACTION_PALETTE, MNTS_B | MNTS_I | MNTS_A, CM_COMMAND_PALETTE, -1, 0, NULL},
+        {MNTT_SP, -1, MNTS_B | MNTS_I | MNTS_A, 0, -1, 0, NULL},
         {MNTT_IT, IDS_FFMENU_FIND_NOW, MNTS_B | MNTS_I | MNTS_A, CM_FIND_NOW, -1, 0, NULL},
         {MNTT_IT, IDS_FFMENU_FIND_INTERSECT, MNTS_B | MNTS_I | MNTS_A, CM_FIND_INTERSECT, -1, 0, NULL},
         {MNTT_IT, IDS_FFMENU_FIND_SUBTRACT, MNTS_B | MNTS_I | MNTS_A, CM_FIND_SUBTRACT, -1, 0, NULL},
@@ -399,7 +408,49 @@ BOOL BuildSalamanderMenus()
     // context menu in archives
     ArchiveMenu.LoadFromTemplate(HLanguage, ArchiveMenuTemplate, NULL, HGrayToolBarImageList, HHotToolBarImageList);
     ArchivePanelMenu.LoadFromTemplate(HLanguage, ArchivePanelMenuTemplate, NULL, HGrayToolBarImageList, HHotToolBarImageList);
+    if (MainWindow && MainWindow->NamedActions)
+        MainWindow->NamedActions->UpdateMenuLabels(MainMenu);
     return TRUE;
+}
+
+const wchar_t* sally::commands::CoreMainMenuActionId(std::uint32_t command)
+{
+    switch (command)
+    {
+#define CORE_MENU_ACTION(commandId, actionId) case commandId: return actionId;
+#include "common/commands/CoreMenuActions.inc"
+#undef CORE_MENU_ACTION
+    default: return nullptr;
+    }
+}
+
+std::vector<sally::commands::CoreMenuAction> sally::commands::CoreMainMenuActions()
+{
+    std::vector<CoreMenuAction> result;
+    std::vector<std::uint32_t> categories;
+    for (const auto& row : MainMenuTemplate)
+    {
+        if (row.RowType == MNTT_PB)
+            categories.push_back(row.TextResID > 0 ? row.TextResID : 0);
+        else if (row.RowType == MNTT_PE)
+        {
+            if (!categories.empty())
+                categories.pop_back();
+        }
+        else if (row.RowType == MNTT_IT)
+        {
+            if (const auto id = CoreMainMenuActionId(row.ID))
+                result.push_back({id, row.ID, static_cast<std::uint32_t>(row.TextResID),
+                                  categories.empty() ? 0 : categories.back(), row.Enabler});
+        }
+    }
+    for (const auto& toolbar : CoreToolBarActions())
+    {
+        const auto found = std::find_if(result.begin(), result.end(), [&](const auto& row) { return row.Command == toolbar.Command; });
+        if (found == result.end()) result.push_back(toolbar);
+        else if (toolbar.PanelTarget != CorePanelTarget::Active) found->PanelTarget = toolbar.PanelTarget;
+    }
+    return result;
 }
 
 BOOL BuildFindMenu(CMenuPopup* popup)

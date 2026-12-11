@@ -3,9 +3,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "precomp.h"
+#include "common/commands/ViewerEnumerationSources.h"
 #include "common/IChangeNotifier.h"
 
 #include "cfgdlg.h"
+#include "darkmode.h"
 #include "menu.h"
 #include "mainwnd.h"
 #include "plugins.h"
@@ -147,6 +149,20 @@ LRESULT
 CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     SLOW_CALL_STACK_MESSAGE4("CFilesWindow::WindowProc(0x%X, 0x%IX, 0x%IX)", uMsg, wParam, lParam);
+    if (MainWindow && MainWindow->FolderTrees)
+    {
+        if (uMsg == WM_NOTIFY)
+        {
+            LRESULT result = 0;
+            if (MainWindow->FolderTrees->Notify(this, reinterpret_cast<NMHDR*>(lParam), result)) return result;
+        }
+        if (uMsg == WM_COMMAND && (LOWORD(wParam) == IDC_TREE_RETRY || LOWORD(wParam) == IDC_TREE_SORT ||
+            LOWORD(wParam) == IDC_SYNC_ERROR_RETRY || LOWORD(wParam) == IDC_SYNC_ERROR_RETURN))
+        {
+            MainWindow->FolderTrees->Command(this, LOWORD(wParam));
+            return 0;
+        }
+    }
     BOOL setWait;
     BOOL probablyUselessRefresh;
     HCURSOR oldCur;
@@ -219,6 +235,7 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                                                   SWP_NOACTIVATE | SWP_NOZORDER));
 
                 HANDLES(EndDeferWindowPos(hdwp));
+                if (MainWindow && MainWindow->FolderTrees) MainWindow->FolderTrees->Layout(this);
             }
             break;
         }
@@ -240,13 +257,13 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         break;
 
     case WM_CTLCOLOREDIT:
+        if (reinterpret_cast<HWND>(lParam) != LiveFilterEdit)
+            break;
+        [[fallthrough]];
     case WM_CTLCOLORSTATIC:
-        if (LiveFilterEdit != NULL && reinterpret_cast<HWND>(lParam) == LiveFilterEdit)
-        {
-            HBRUSH brush = DarkMode_GetDialogCtlColorBrush(uMsg, reinterpret_cast<HDC>(wParam), LiveFilterEdit);
-            if (brush != NULL)
-                return reinterpret_cast<LRESULT>(brush);
-        }
+    case WM_CTLCOLORBTN:
+        if (HBRUSH brush = DarkMode_GetDialogCtlColorBrush(uMsg, reinterpret_cast<HDC>(wParam), reinterpret_cast<HWND>(lParam)))
+            return reinterpret_cast<LRESULT>(brush);
         break;
 
     case WM_ERASEBKGND:
@@ -998,14 +1015,14 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         COpenViewerData* data = (COpenViewerData*)wParam;
         ViewFile(data->FileName, (BOOL)lParam, 0xFFFFFFFF, data->EnumFileNamesSourceUID,
-                 data->EnumFileNamesLastFileIndex);
+                 data->EnumFileNamesLastFileIndex, data->StillValid);
         return 0;
     }
 
     case WM_USER_EDITFILE:
     {
         CEditFileData* data = (CEditFileData*)wParam;
-        EditFile(data->FileName, 0xFFFFFFFF);
+        EditFile(data->FileName, 0xFFFFFFFF, data->StillValid);
         return 0;
     }
 
@@ -1013,14 +1030,14 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         COpenViewerData* data = (COpenViewerData*)wParam;
         ViewFile(data->FileName, FALSE, (DWORD)lParam, data->EnumFileNamesSourceUID, // FIXME_X64 - verify casting to (DWORD)
-                 data->EnumFileNamesLastFileIndex);
+                 data->EnumFileNamesLastFileIndex, data->StillValid);
         return 0;
     }
 
     case WM_USER_EDITFILEWITH:
     {
         CEditFileData* data = (CEditFileData*)wParam;
-        EditFile(data->FileName, (DWORD)lParam); // FIXME_X64 - verify casting to (DWORD)
+        EditFile(data->FileName, (DWORD)lParam, data->StillValid); // FIXME_X64 - verify casting to (DWORD)
         return 0;
     }
 
@@ -1074,6 +1091,8 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_USER_SELCHANGED:
     {
+        ++ActionGeneration;
+        const auto viewerSourceMutation = sally::commands::ViewerSources().Begin(reinterpret_cast<std::uintptr_t>(HWindow));
         int count = GetSelCount();
         if (count != 0)
         {
@@ -1504,7 +1523,7 @@ CFilesWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_SETFOCUS:
     {
-        SetFocus(ListBox->HWindow);
+        SetFocus(GetListBoxHWND());
         break;
     }
     }
@@ -1699,8 +1718,10 @@ MENU_TEMPLATE_ITEM SortByMenu[] =
         mii.ImageIndex = imgIndex[i];
         mii.ID = cmdID[i];
         mii.State = 0;
+        if (Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree && i != stName && i != stTime)
+            mii.State |= MENU_STATE_GRAYED;
         if (SortType == (CSortType)i)
-            mii.State = MENU_STATE_CHECKED;
+            mii.State |= MENU_STATE_CHECKED;
         popup->InsertItem(-1, TRUE, &mii);
     }
     // separator

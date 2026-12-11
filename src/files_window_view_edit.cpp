@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "precomp.h"
+#include "command_actions_native.h"
 
 #include "cfgdlg.h"
 #include "mainwnd.h"
@@ -34,6 +35,7 @@
 #include "common/unicode/RenameRetryPolicy.h"
 #include "common/text/CaseFolding.h"
 #include <vector>
+#include "action_subject_native.h"
 
 namespace
 {
@@ -58,538 +60,51 @@ BOOL FileNameInvalidForManualCreateW(const wchar_t* path)
 
 void CFilesWindow::Convert()
 {
-    CALL_STACK_MESSAGE1("CFilesWindow::Convert()");
-    if (Dirs->Count + Files->Count == 0)
+    if (!Is(ptDisk) || FilesActionInProgress)
         return;
-    BeginStopRefresh(); // snooper takes a break
-
-    if (!FilesActionInProgress)
-    {
-        FilesActionInProgress = TRUE;
-
-        BOOL subDir;
-        if (Dirs->Count > 0)
-            subDir = (wcscmp(Dirs->At(0).Name, L"..") == 0);
-        else
-            subDir = FALSE;
-
-        CConvertFilesDlg convertDlg(HWindow, SelectionContainsDirectory());
-        while (1)
-        {
-            if (convertDlg.Execute() == IDOK)
-            {
-                UpdateWindow(MainWindow->HWindow);
-                if (convertDlg.CodeType == 0 && convertDlg.EOFType == 0)
-                    break; // nothing to do
-
-                CCriteriaData filter;
-                filter.UseMasks = TRUE;
-                filter.Masks.SetMasksString(convertDlg.Mask.c_str());
-                int errpos = 0;
-                if (!filter.Masks.PrepareMasks(errpos))
-                    break; // invalid mask
-
-                if (CheckPath(TRUE) != ERROR_SUCCESS) // the path we need to work on failed
-                {
-                    FilesActionInProgress = FALSE;
-                    EndStopRefresh(); // snooper will start again now
-                    return;
-                }
-
-                CConvertData dlgData;
-
-                dlgData.EOFType = convertDlg.EOFType;
-
-                // the CodeTables object was initialized in the Convert dialog
-                if (!CodeTables.GetCode(dlgData.CodeTable, convertDlg.CodeType))
-                {
-                    // if we fail to obtain the encoding table or no encoding is selected,
-                    // perform one-to-one encoding, i.e. no conversion
-                    int i;
-                    for (i = 0; i < 256; i++)
-                        dlgData.CodeTable[i] = i;
-                }
-
-                //---  determine which directories and files are selected
-                std::unique_ptr<int[]> indexes; // RAII: auto-deleted when scope exits
-                CFileData* f = NULL;
-                int count = GetSelCount();
-                if (count != 0)
-                {
-                    indexes = std::make_unique<int[]>(count);
-                    GetSelItems(count, indexes.get());
-                }
-                else // nothing is selected
-                {
-                    int i = GetCaretIndex();
-                    if (i < 0 || i >= Dirs->Count + Files->Count)
-                    {
-                        FilesActionInProgress = FALSE;
-                        EndStopRefresh(); // snooper will start again now
-                        return;           // invalid index (no files)
-                    }
-                    if (i == 0 && subDir)
-                    {
-                        FilesActionInProgress = FALSE;
-                        EndStopRefresh(); // snooper will start again now
-                        return;           // we do not work with ".."
-                    }
-                    f = (i < Dirs->Count) ? &Dirs->At(i) : &Files->At(i - Dirs->Count);
-                }
-                //---
-                COperations* script = new COperations(1000, 500, NULL, NULL, NULL);
-                if (script == NULL)
-                    TRACE_E(LOW_MEMORY);
-                else
-                {
-                    HWND hFocusedWnd = GetFocus();
-                    CreateSafeWaitWindow(LoadStrW(IDS_ANALYSINGDIRTREEESC), NULL, 1000, TRUE, MainWindow->HWindow);
-                    EnableWindow(MainWindow->HWindow, FALSE);
-
-                    HCURSOR oldCur = SetCursor(LoadCursor(NULL, IDC_WAIT));
-
-                    BOOL res = BuildScriptMain(script, convertDlg.SubDirs ? atRecursiveConvert : atConvert,
-                                               NULL, NULL, count, indexes.get(), f, NULL, NULL, FALSE, &filter);
-                    // ReanchorWideSourcePaths deleted — snapshot-
-                    // built ops carry explicit wide names; nothing to repair.
-                    if (script->Count == 0)
-                        res = FALSE;
-                    // reordered to allow the main window to activate (must not be disabled), otherwise it switches to another app
-                    EnableWindow(MainWindow->HWindow, TRUE);
-                    DestroySafeWaitWindow();
-
-                    // if Salamander is active, call SetFocus on the stored window (SetFocus fails
-                    // if the main window is disabled - after deactivation/activation of the disabled main window the active panel
-                    // does not have focus)
-                    HWND hwnd = GetForegroundWindow();
-                    while (hwnd != NULL && hwnd != MainWindow->HWindow)
-                        hwnd = GetParent(hwnd);
-                    if (hwnd == MainWindow->HWindow)
-                        SetFocus(hFocusedWnd);
-
-                    SetCursor(oldCur);
-
-                    // prepare refresh of manually refreshed directories
-                    // change in the directory displayed in the panel and also in subdirectories if work was done there as well
-                    script->SetWorkPath1W(GetPathW(), convertDlg.SubDirs);
-
-                if (!res || !StartProgressDialog(script, LoadStrW(IDS_CONVERTTITLE), NULL, &dlgData))
-                {
-                    if (script->IsGood() && script->Count == 0)
-                    {
-                        gPrompter->ShowInfo(LoadStrW(IDS_INFOTITLE), LoadStrW(IDS_NOFILE_MATCHEDMASK));
-
-                        SetSel(FALSE, -1, TRUE);                        // explicit repaint
-                        PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0); // selection change notify
-                    }
-                    UpdateWindow(MainWindow->HWindow);
-                    if (!script->IsGood())
-                        script->ResetState();
-                    FreeScript(script);
-                }
-                    else // removal of selection index (no waiting for operation finish, operation runs in another thread)
-                    {
-                        SetSel(FALSE, -1, TRUE);                        // explicit repaint
-                        PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0); // selection change notify
-                        UpdateWindow(MainWindow->HWindow);
-                    }
-                }
-                // RAII: indexes auto-deleted when scope exits
-            }
-            UpdateWindow(MainWindow->HWindow);
-            break;
-        }
-        FilesActionInProgress = FALSE;
-    }
-    EndStopRefresh(); // snooper will start again now
+    const auto subject = CaptureActionSubject(atRecursiveConvert);
+    if (subject.Empty() || subject.Root || !ActionSubjectCurrent(subject))
+        return;
+    CPanelActionOperationScope operation(FilesActionInProgress);
+    CConvertFilesDlg dialog(HWindow, subject.DirectoryCount() != 0);
+    if (dialog.Execute() != IDOK || !ActionSubjectCurrent(subject) ||
+        (!dialog.CodeType && !dialog.EOFType))
+        return;
+    CCriteriaData filter;
+    filter.UseMasks = TRUE;
+    filter.Masks.SetMasksString(dialog.Mask.c_str());
+    int error = 0;
+    if (!filter.Masks.PrepareMasks(error) ||
+        CheckPath(TRUE, subject.Selection.SourcePathW.c_str()) != ERROR_SUCCESS ||
+        !ActionSubjectCurrent(subject))
+        return;
+    CConvertData conversion{};
+    conversion.EOFType = dialog.EOFType;
+    if (!CodeTables.GetCode(conversion.CodeTable, dialog.CodeType))
+        for (int i = 0; i != 256; ++i)
+            conversion.CodeTable[i] = i;
+    RunSubjectScript(subject, dialog.SubDirs ? atRecursiveConvert : atConvert,
+                     LoadStrW(IDS_CONVERTTITLE), dialog.SubDirs, &filter, nullptr, nullptr, &conversion);
 }
 
 void CFilesWindow::ChangeAttr(BOOL setCompress, BOOL compressed, BOOL setEncryption, BOOL encrypted)
 {
-    CALL_STACK_MESSAGE5("CFilesWindow::ChangeAttr(%d, %d, %d, %d)", setCompress, compressed, setEncryption, encrypted);
-    if (Dirs->Count + Files->Count == 0)
-        return;
-    int selectedCount = GetSelCount();
-    if (selectedCount == 0 || selectedCount == 1)
+    if (!Is(ptDisk))
     {
-        int index;
-        if (selectedCount == 0)
-            index = GetCaretIndex();
-        else
-            GetSelItems(1, &index);
-        // focus is on UpDir -- nothing to convert
-        if (Dirs->Count > 0 && index == 0 && wcscmp(Dirs->At(0).Name, L"..") == 0)
+        // Frozen provider item enumeration retains its original Files adapter.
+        if (Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree)
             return;
-    }
-    BeginStopRefresh(); // snooper takes a break
-
-    // if no item is selected, select the one under focus and store its name
-    std::wstring temporarySelected;
-    if ((!setCompress || Configuration.CnfrmNTFSPress) &&
-        (!setEncryption || Configuration.CnfrmNTFSCrypt))
-    {
-        temporarySelected = SelectFocusedItemAndGetName();
-    }
-
-    if (Is(ptDisk))
-    {
-        if (!FilesActionInProgress)
-        {
-            FilesActionInProgress = TRUE;
-
-            BOOL subDir;
-            if (Dirs->Count > 0)
-                subDir = (wcscmp(Dirs->At(0).Name, L"..") == 0);
-            else
-                subDir = FALSE;
-
-            DWORD attr, attrDiff;
-            SYSTEMTIME timeModified;
-            SYSTEMTIME timeCreated;
-            SYSTEMTIME timeAccessed;
-            if (!setCompress && !setEncryption)
-            {
-                int count = GetSelCount();
-                if (count == 1 || count == 0)
-                {
-                    int index;
-                    if (count == 0)
-                        index = GetCaretIndex();
-                    else
-                        GetSelItems(1, &index);
-                    if (index >= 0 && index < Files->Count + Dirs->Count)
-                    {
-                        CFileData* f = (index < Dirs->Count) ? &Dirs->At(index) : &Files->At(index - Dirs->Count);
-                        if (wcscmp(f->Name, L"..") != 0)
-                        {
-                            BOOL isDir = index < Dirs->Count;
-
-                            BOOL timeObtained = FALSE;
-
-                            // BuildPathW(const char*, const char*) narrows the removed ANSI mirror
-                            // and f->Name via MultiByteToWideChar - but both are ALREADY lossy CP_ACP
-                            // mirrors, so that only re-widens strings that never recovered their true
-                            // characters. For a panel path or filename outside CP_ACP this named a
-                            // nonexistent/wrong file, GetFileInfoW silently failed, and the dialog fell
-                            // back to collapsing Created/Accessed/Modified into the cached f->LastWrite -
-                            // wrong data with no visible error. Same wide-native idiom already used for
-                            // ViewFile a few hundred lines below in this file.
-                            std::wstring fullPath = BuildPathW(GetPathW(), f->Name);
-                            SalFileInfo fileInfo = GetFileInfoW(fullPath.c_str());
-                            if (fileInfo.IsValid)
-                            {
-                                FILETIME ft;
-                                if (FileTimeToLocalFileTime(&fileInfo.CreationTime, &ft) &&
-                                    FileTimeToSystemTime(&ft, &timeCreated) &&
-                                    FileTimeToLocalFileTime(&fileInfo.LastAccessTime, &ft) &&
-                                    FileTimeToSystemTime(&ft, &timeAccessed) &&
-                                    FileTimeToLocalFileTime(&fileInfo.LastWriteTime, &ft) &&
-                                    FileTimeToSystemTime(&ft, &timeModified))
-                                {
-                                    timeObtained = TRUE;
-                                }
-                            }
-                            if (!timeObtained)
-                            {
-                                // if we failed to obtain the time from the file, use at least the one we have
-                                FILETIME ft;
-                                if (!FileTimeToLocalFileTime(&f->LastWrite, &ft) ||
-                                    !FileTimeToSystemTime(&ft, &timeModified))
-                                {
-                                    GetLocalTime(&timeModified); // the time we have is invalid, use the current time
-                                }
-                                timeCreated = timeModified;
-                                timeAccessed = timeModified;
-                            }
-
-                            attr = f->Attr;
-                            attrDiff = 0;
-                            count = -1;
-                        }
-                    }
-                }
-                if (count != -1)
-                {
-                    GetLocalTime(&timeModified);
-                    timeAccessed = timeModified;
-                    timeCreated = timeModified;
-                    attr = 0;
-                    attrDiff = 0;
-                    BOOL first = TRUE;
-
-                    int totalCount = Dirs->Count + Files->Count;
-                    CFileData* f;
-                    int i;
-                    for (i = 0; i < totalCount; i++)
-                    {
-                        BOOL isDir = i < Dirs->Count;
-                        f = isDir ? &Dirs->At(i) : &Files->At(i - Dirs->Count);
-                        if (i == 0 && isDir && wcscmp(Dirs->At(0).Name, L"..") == 0)
-                            continue;
-                        if (f->Selected == 1)
-                        {
-                            if (first)
-                            {
-                                attr = f->Attr;
-                                first = FALSE;
-                            }
-                            else
-                            {
-                                if (f->Attr != attr)
-                                    attrDiff |= f->Attr ^ attr;
-                            }
-                        }
-                    }
-                }
-            }
-
-            CChangeAttrDialog chDlg(HWindow, attr, attrDiff,
-                                    SelectionContainsDirectory(), FileBasedCompression,
-                                    FileBasedEncryption,
-                                    &timeModified, &timeCreated, &timeAccessed);
-            if (setCompress || setEncryption)
-            {
-                chDlg.Archive = 2;
-                chDlg.ReadOnly = 2;
-                chDlg.Hidden = 2;
-                chDlg.System = 2;
-                if (setCompress)
-                {
-                    chDlg.Compressed = compressed;
-                    chDlg.Encrypted = compressed ? 0 : 2; // compression excludes encryption; without compression encryption may remain as is
-                }
-                else
-                {
-                    chDlg.Compressed = encrypted ? 0 : 2; // encryption excludes compression; without encryption compression may remain as is
-                    chDlg.Encrypted = encrypted;
-                }
-                chDlg.ChangeTimeModified = FALSE;
-                chDlg.ChangeTimeCreated = FALSE;
-                chDlg.ChangeTimeAccessed = FALSE;
-                chDlg.RecurseSubDirs = TRUE;
-
-                if (setCompress && Configuration.CnfrmNTFSPress || // ask whether to compress/decompress
-                    setEncryption && Configuration.CnfrmNTFSCrypt) // ask whether to encrypt/decrypt
-                {
-                    // CMessageBox::DialogProc reads Text.GetW() unconditionally
-                    // (msgbox.cpp) - CTruncatedString::Set() (narrow) always leaves UseWideText
-                    // FALSE, so this NTFS compress/encrypt confirmation showed a completely
-                    // blank body. Same bug class as the earlier 8ac53e4d and the earlier Pack
-                    // fix. Built wide throughout; subject/expanded/path (narrow) had no other
-                    // consumer in this block, so they're replaced rather than duplicated.
-                    std::wstring expandedW;
-                    int count = GetSelCount();
-                    std::wstring pathW;
-                    if (count > 1)
-                    {
-                        int totalCount = Dirs->Count + Files->Count;
-                        int files = 0;
-                        int dirs = 0;
-                        CFileData* f;
-                        int i;
-                        for (i = 0; i < totalCount; i++)
-                        {
-                            BOOL isDir = i < Dirs->Count;
-                            f = isDir ? &Dirs->At(i) : &Files->At(i - Dirs->Count);
-                            if (i == 0 && isDir && wcscmp(Dirs->At(0).Name, L"..") == 0)
-                                continue;
-                            if (f->Selected == 1)
-                            {
-                                if (isDir)
-                                    dirs++;
-                                else
-                                    files++;
-                            }
-                        }
-
-                        expandedW = ExpandPluralFilesDirsTextW(files, dirs, epfdmNormal, FALSE);
-                    }
-                    else
-                    {
-                        int index;
-                        if (count == 0)
-                            index = GetCaretIndex();
-                        else
-                            GetSelItems(1, &index);
-
-                        BOOL isDir = index < Dirs->Count;
-                        CFileData* f = isDir ? &Dirs->At(index) : &Files->At(index - Dirs->Count);
-                        pathW = AlterFileNameW(f->Name,
-                                               Configuration.FileNameFormat, 0, index < Dirs->Count);
-                        expandedW = LoadStrW(isDir ? IDS_QUESTION_DIRECTORY : IDS_QUESTION_FILE);
-                    }
-                    int resTextID;
-                    int resTitleID;
-                    if (setCompress)
-                    {
-                        resTextID = compressed ? IDS_CONFIRM_NTFSCOMPRESS : IDS_CONFIRM_NTFSUNCOMPRESS;
-                        resTitleID = compressed ? IDS_CONFIRM_NTFSCOMPRESS_TITLE : IDS_CONFIRM_NTFSUNCOMPRESS_TITLE;
-                    }
-                    else
-                    {
-                        resTextID = encrypted ? IDS_CONFIRM_NTFSENCRYPT : IDS_CONFIRM_NTFSDECRYPT;
-                        resTitleID = encrypted ? IDS_CONFIRM_NTFSENCRYPT_TITLE : IDS_CONFIRM_NTFSDECRYPT_TITLE;
-                    }
-                    std::wstring subjectW = FormatStrW(LoadStrW(resTextID), expandedW.c_str());
-                    CTruncatedString str;
-                    str.SetW(subjectW.c_str(), count > 1 ? NULL : pathW.c_str());
-                    CMessageBox msgBox(HWindow, MSGBOXEX_YESNO | MSGBOXEX_ESCAPEENABLED | MSGBOXEX_ICONQUESTION | MSGBOXEX_SILENT,
-                                       LoadStrW(resTitleID), &str, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL);
-                    if (msgBox.Execute() != IDYES)
-                    {
-                        // if we selected an item, deselect it again
-                        UnselectItemWithName(temporarySelected);
-                        FilesActionInProgress = FALSE;
-                        EndStopRefresh(); // snooper will start again now
-                        return;
-                    }
-                    UpdateWindow(MainWindow->HWindow);
-                }
-            }
-            if (setCompress || setEncryption || chDlg.Execute() == IDOK)
-            {
-                UpdateWindow(MainWindow->HWindow);
-
-                if (CheckPath(TRUE) != ERROR_SUCCESS)
-                {
-                    // if we selected an item, we deselect it again
-                    UnselectItemWithName(temporarySelected);
-                    FilesActionInProgress = FALSE;
-                    EndStopRefresh(); // snooper will start again now
-                    return;
-                }
-
-                CChangeAttrsData dlgData;
-                dlgData.ChangeTimeModified = chDlg.ChangeTimeModified;
-                if (dlgData.ChangeTimeModified)
-                {
-                    FILETIME ft;
-                    SystemTimeToFileTime(&chDlg.TimeModified, &ft);
-                    LocalFileTimeToFileTime(&ft, &dlgData.TimeModified);
-                }
-                dlgData.ChangeTimeCreated = chDlg.ChangeTimeCreated;
-                if (dlgData.ChangeTimeCreated)
-                {
-                    FILETIME ft;
-                    SystemTimeToFileTime(&chDlg.TimeCreated, &ft);
-                    LocalFileTimeToFileTime(&ft, &dlgData.TimeCreated);
-                }
-                dlgData.ChangeTimeAccessed = chDlg.ChangeTimeAccessed;
-                if (dlgData.ChangeTimeAccessed)
-                {
-                    FILETIME ft;
-                    SystemTimeToFileTime(&chDlg.TimeAccessed, &ft);
-                    LocalFileTimeToFileTime(&ft, &dlgData.TimeAccessed);
-                }
-                //---  determine which directories and files are selected
-                std::unique_ptr<int[]> indexes; // RAII: auto-deleted when scope exits
-                CFileData* f = NULL;
-                int count = GetSelCount();
-                if (count != 0)
-                {
-                    indexes = std::make_unique<int[]>(count);
-                    GetSelItems(count, indexes.get());
-                }
-                else // nothing is selected
-                {
-                    int i = GetCaretIndex();
-                    if (i < 0 || i >= Dirs->Count + Files->Count)
-                    {
-                        // if we selected an item, we deselect it again
-                        UnselectItemWithName(temporarySelected);
-                        FilesActionInProgress = FALSE;
-                        EndStopRefresh(); // snooper will start again now
-                        return;           // invalid index (no files)
-                    }
-                    if (i == 0 && subDir)
-                    {
-                        // if we selected an item, we deselect it again
-                        UnselectItemWithName(temporarySelected);
-                        FilesActionInProgress = FALSE;
-                        EndStopRefresh(); // snooper will start again now
-                        return;           // we do not work with ".."
-                    }
-                    f = (i < Dirs->Count) ? &Dirs->At(i) : &Files->At(i - Dirs->Count);
-                }
-                //---
-                COperations* script = new COperations(1000, 500, NULL, NULL, NULL);
-                if (script == NULL)
-                    TRACE_E(LOW_MEMORY);
-                else
-                {
-                    HWND hFocusedWnd = GetFocus();
-                    CreateSafeWaitWindow(LoadStrW(IDS_ANALYSINGDIRTREEESC), NULL, 1000, TRUE, MainWindow->HWindow);
-                    EnableWindow(MainWindow->HWindow, FALSE);
-
-                    HCURSOR oldCur = SetCursor(LoadCursor(NULL, IDC_WAIT));
-
-                    sally::attrs::ChangeAttrsChoice choice;
-                    choice.Archive = chDlg.Archive;
-                    choice.ReadOnly = chDlg.ReadOnly;
-                    choice.Hidden = chDlg.Hidden;
-                    choice.System = chDlg.System;
-                    choice.Compressed = chDlg.Compressed;
-                    choice.Encrypted = chDlg.Encrypted;
-                    choice.RecurseSubDirs = chDlg.RecurseSubDirs;
-                    const sally::attrs::ChangeAttrsRequest request = sally::attrs::MapChangeAttrsChoice(choice);
-                    if (request.CorrectedCompressionEncryption)
-                        TRACE_E("CFilesWindow::ChangeAttr(): unexpected combination of Compressed and Encrypted!");
-
-                    CAttrsData attrsData;
-                    attrsData.AttrAnd = request.AttrAnd;
-                    attrsData.AttrOr = request.AttrOr;
-                    attrsData.SubDirs = request.SubDirs;
-                    attrsData.ChangeCompression = request.ChangeCompression;
-                    attrsData.ChangeEncryption = request.ChangeEncryption;
-                    dlgData.ChangeCompression = request.ChangeCompression;
-                    dlgData.ChangeEncryption = request.ChangeEncryption;
-
-                    script->ClearReadonlyMask = 0xFFFFFFFF;
-                    BOOL res = BuildScriptMain(script, atChangeAttrs, NULL, NULL, count,
-                                               indexes.get(), f, &attrsData, NULL, FALSE, NULL);
-                    if (script->Count == 0)
-                        res = FALSE;
-                    // reordered to allow the main window to activate (must not be disabled), otherwise it switches to another app
-                    EnableWindow(MainWindow->HWindow, TRUE);
-                    DestroySafeWaitWindow();
-
-                    // if Salamander is active, call SetFocus on the stored window (SetFocus fails
-                    // if the main window is disabled - after deactivation/activation of the disabled main window the active panel
-                    // does not have focus)
-                    HWND hwnd = GetForegroundWindow();
-                    while (hwnd != NULL && hwnd != MainWindow->HWindow)
-                        hwnd = GetParent(hwnd);
-                    if (hwnd == MainWindow->HWindow)
-                        SetFocus(hFocusedWnd);
-
-                    SetCursor(oldCur);
-
-                    // prepare refresh of manually refreshed directories
-                    // change in the directory displayed in the panel and also in subdirectories if work was done there as well
-                    script->SetWorkPath1W(GetPathW(), chDlg.RecurseSubDirs);
-
-                    if (!res || !StartProgressDialog(script, LoadStrW(IDS_CHANGEATTRSTITLE), &dlgData, NULL))
-                    {
-                        UpdateWindow(MainWindow->HWindow);
-                        if (!script->IsGood())
-                            script->ResetState();
-                        FreeScript(script);
-                    }
-                    else // removal of selection index (no waiting for operation finish, operation runs in another thread)
-                    {
-                        SetSel(FALSE, -1, TRUE);                        // explicit repaint
-                        PostMessage(HWindow, WM_USER_SELCHANGED, 0, 0); // selection change notify
-                        UpdateWindow(MainWindow->HWindow);
-                    }
-                }
-                // RAII: indexes auto-deleted when scope exits
-            }
-            UpdateWindow(MainWindow->HWindow);
-            FilesActionInProgress = FALSE;
-        }
-    }
-    else
-    {
+        if (Dirs->Count + Files->Count == 0)
+            return;
+        int index = GetCaretIndex();
+        const int selected = GetSelCount();
+        if (selected == 1)
+            GetSelItems(1, &index);
+        if (selected <= 1 && (index < 0 || index >= Dirs->Count + Files->Count ||
+                              (index < Dirs->Count && wcscmp(Dirs->At(index).Name, L"..") == 0)))
+            return;
+        BeginStopRefresh();
+        const auto temporarySelected = SelectFocusedItemAndGetName();
         if (Is(ptPluginFS) && GetPluginFS()->NotEmpty() &&
             GetPluginFS()->IsServiceSupported(FS_SERVICE_CHANGEATTRS)) // FS is in the panel
         {
@@ -626,11 +141,111 @@ void CFilesWindow::ChangeAttr(BOOL setCompress, BOOL compressed, BOOL setEncrypt
                 UpdateWindow(MainWindow->HWindow);
             }
         }
-    }
-    // if we selected an item, we deselect it again
-    UnselectItemWithName(temporarySelected);
 
-    EndStopRefresh(); // snooper will start again now
+        UnselectItemWithName(temporarySelected);
+        EndStopRefresh();
+        return;
+    }
+    if (FilesActionInProgress)
+        return;
+    const auto subject = CaptureActionSubject(atChangeAttrs);
+    if (subject.Empty() || subject.Root || !ActionSubjectCurrent(subject))
+        return;
+    CPanelActionOperationScope operation(FilesActionInProgress);
+    CActionSubjectMetadata metadata(subject);
+    DWORD attr = metadata.At(0).Attr, attrDiff = 0;
+    for (int i = 1; i < metadata.Count(); ++i)
+        attrDiff |= attr ^ metadata.At(i).Attr;
+    SYSTEMTIME timeModified{}, timeCreated{}, timeAccessed{};
+    GetLocalTime(&timeModified);
+    timeCreated = timeAccessed = timeModified;
+    if (metadata.Count() == 1)
+    {
+        const auto path = BuildPathW(subject.Selection.SourcePathW.c_str(), metadata.At(0).Name);
+        const auto info = GetFileInfoW(path.c_str());
+        auto local = [](const FILETIME& value, SYSTEMTIME& result)
+        {
+            FILETIME time{};
+            return FileTimeToLocalFileTime(&value, &time) && FileTimeToSystemTime(&time, &result);
+        };
+        if (!info.IsValid || !local(info.LastWriteTime, timeModified))
+            local(metadata.At(0).LastWrite, timeModified);
+        timeCreated = timeAccessed = timeModified;
+        if (info.IsValid)
+        {
+            local(info.CreationTime, timeCreated);
+            local(info.LastAccessTime, timeAccessed);
+        }
+    }
+    CChangeAttrDialog chDlg(HWindow, attr, attrDiff, subject.DirectoryCount() != 0,
+                            FileBasedCompression, FileBasedEncryption, &timeModified, &timeCreated, &timeAccessed);
+    if (setCompress || setEncryption)
+    {
+        chDlg.Archive = chDlg.ReadOnly = chDlg.Hidden = chDlg.System = 2;
+        chDlg.Compressed = setCompress ? compressed : encrypted ? 0
+                                                                : 2;
+        chDlg.Encrypted = setEncryption ? encrypted : compressed ? 0
+                                                                 : 2;
+        chDlg.ChangeTimeModified = chDlg.ChangeTimeCreated = chDlg.ChangeTimeAccessed = FALSE;
+        chDlg.RecurseSubDirs = TRUE;
+        if ((setCompress && Configuration.CnfrmNTFSPress) || (setEncryption && Configuration.CnfrmNTFSCrypt))
+        {
+            const bool multiple = metadata.Count() > 1;
+            const auto expanded = multiple ? ExpandPluralFilesDirsTextW(
+                                                 metadata.Count() - metadata.DirCount(), metadata.DirCount(), epfdmNormal, FALSE)
+                                           : std::wstring(LoadStrW(metadata.DirCount() ? IDS_QUESTION_DIRECTORY : IDS_QUESTION_FILE));
+            const int text = setCompress ? compressed ? IDS_CONFIRM_NTFSCOMPRESS : IDS_CONFIRM_NTFSUNCOMPRESS : encrypted ? IDS_CONFIRM_NTFSENCRYPT
+                                                                                                                          : IDS_CONFIRM_NTFSDECRYPT;
+            const int title = setCompress ? compressed ? IDS_CONFIRM_NTFSCOMPRESS_TITLE : IDS_CONFIRM_NTFSUNCOMPRESS_TITLE : encrypted ? IDS_CONFIRM_NTFSENCRYPT_TITLE
+                                                                                                                                       : IDS_CONFIRM_NTFSDECRYPT_TITLE;
+            const auto message = FormatStrW(LoadStrW(text), expanded.c_str());
+            const auto name = AlterFileNameW(metadata.At(0).Name, Configuration.FileNameFormat, 0, metadata.DirCount() != 0);
+            CTruncatedString description;
+            description.SetW(message.c_str(), multiple ? nullptr : name.c_str());
+            CMessageBox prompt(HWindow, MSGBOXEX_YESNO | MSGBOXEX_ESCAPEENABLED | MSGBOXEX_ICONQUESTION | MSGBOXEX_SILENT,
+                               LoadStrW(title), &description, nullptr, nullptr, nullptr, 0, nullptr, nullptr, nullptr, nullptr);
+            if (prompt.Execute() != IDYES)
+                return;
+        }
+    }
+    else if (chDlg.Execute() != IDOK)
+        return;
+    if (!ActionSubjectCurrent(subject) || CheckPath(TRUE, subject.Selection.SourcePathW.c_str()) != ERROR_SUCCESS ||
+        !ActionSubjectCurrent(subject))
+        return;
+    CChangeAttrsData changes{};
+    changes.ChangeTimeModified = chDlg.ChangeTimeModified;
+    changes.ChangeTimeCreated = chDlg.ChangeTimeCreated;
+    changes.ChangeTimeAccessed = chDlg.ChangeTimeAccessed;
+    auto utc = [](const SYSTEMTIME& time, FILETIME& result)
+    {
+        FILETIME local{};
+        SystemTimeToFileTime(&time, &local);
+        LocalFileTimeToFileTime(&local, &result);
+    };
+    if (changes.ChangeTimeModified)
+        utc(chDlg.TimeModified, changes.TimeModified);
+    if (changes.ChangeTimeCreated)
+        utc(chDlg.TimeCreated, changes.TimeCreated);
+    if (changes.ChangeTimeAccessed)
+        utc(chDlg.TimeAccessed, changes.TimeAccessed);
+    sally::attrs::ChangeAttrsChoice choice;
+    choice.Archive = chDlg.Archive;
+    choice.ReadOnly = chDlg.ReadOnly;
+    choice.Hidden = chDlg.Hidden;
+    choice.System = chDlg.System;
+    choice.Compressed = chDlg.Compressed;
+    choice.Encrypted = chDlg.Encrypted;
+    choice.RecurseSubDirs = chDlg.RecurseSubDirs;
+    const auto request = sally::attrs::MapChangeAttrsChoice(choice);
+    CAttrsData attrs{};
+    attrs.AttrAnd = request.AttrAnd;
+    attrs.AttrOr = request.AttrOr;
+    attrs.SubDirs = request.SubDirs;
+    attrs.ChangeCompression = changes.ChangeCompression = request.ChangeCompression;
+    attrs.ChangeEncryption = changes.ChangeEncryption = request.ChangeEncryption;
+    RunSubjectScript(subject, atChangeAttrs, LoadStrW(IDS_CHANGEATTRSTITLE), chDlg.RecurseSubDirs,
+                     nullptr, &attrs, &changes);
 }
 
 void CFilesWindow::FindFile()
@@ -661,10 +276,11 @@ void CFilesWindow::FindFile()
 }
 
 void CFilesWindow::ViewFile(const wchar_t* name, BOOL altView, DWORD handlerID, int enumFileNamesSourceUID,
-                            int enumFileNamesLastFileIndex)
+                            int enumFileNamesLastFileIndex, const FileActionValidation& stillValid)
 {
     CALL_STACK_MESSAGE6("CFilesWindow::ViewFile(%ls, %d, %u, %d, %d)", name, altView, handlerID,
                         enumFileNamesSourceUID, enumFileNamesLastFileIndex);
+    if (stillValid && !stillValid()) return;
     // verify that the file is on an accessible path
     if (name == NULL) // file from the panel
     {
@@ -687,6 +303,7 @@ void CFilesWindow::ViewFile(const wchar_t* name, BOOL altView, DWORD handlerID, 
         }
     }
 
+    if (stillValid && !stillValid()) return;
     BOOL addToHistory = name != NULL;
     // if viewing/editing from the panel, obtain the full long name
     BOOL useDiskCache = FALSE;          // TRUE only for ZIP - uses disk-cache
@@ -741,6 +358,7 @@ void CFilesWindow::ViewFile(const wchar_t* name, BOOL altView, DWORD handlerID, 
                             if (data != NULL)
                             {
                                 data->GetCacheInfo(arcCacheTmpPath, &arcCacheOwnDelete, &arcCacheCacheCopies);
+                                if (stillValid && !stillValid()) return;
                                 if (arcCacheOwnDelete)
                                     plugin = data->GetPluginInterface()->GetInterface();
                             }
@@ -838,7 +456,7 @@ void CFilesWindow::ViewFile(const wchar_t* name, BOOL altView, DWORD handlerID, 
                             // lower the thread priority to "normal" (so the operations don't overload the machine)
                             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
 
-                            CSalamanderForViewFileOnFS sal(altView, handlerID);
+                            CSalamanderForViewFileOnFS sal(altView, handlerID, stillValid);
                             GetPluginFS()->ViewFile(GetPluginFS()->GetPluginFSName(), HWindow, &sal, *f);
 
                             // raise the thread priority again, the operation has finished
@@ -865,11 +483,16 @@ void CFilesWindow::ViewFile(const wchar_t* name, BOOL altView, DWORD handlerID, 
     if (viewNameW.empty() && name != NULL && name[0] != 0)
         viewNameW = name;
 
+    if (stillValid && !stillValid())
+    {
+        if (useDiskCache) DiskCache.ReleaseName(dcFileName.c_str(), arcCacheCacheCopies);
+        return;
+    }
     HANDLE lock = NULL;
     BOOL lockOwner = FALSE;
     ViewFileInt(HWindow, !viewNameW.empty() ? viewNameW.c_str() : name, altView, handlerID,
                 useDiskCache, lock, lockOwner, addToHistory,
-                enumFileNamesSourceUID, enumFileNamesLastFileIndex);
+                enumFileNamesSourceUID, enumFileNamesLastFileIndex, stillValid);
 
     if (useDiskCache)
     {
@@ -886,11 +509,12 @@ void CFilesWindow::ViewFile(const wchar_t* name, BOOL altView, DWORD handlerID, 
 
 BOOL ViewFileInt(HWND parent, const wchar_t* name, BOOL altView, DWORD handlerID, BOOL returnLock,
                  HANDLE& lock, BOOL& lockOwner, BOOL addToHistory, int enumFileNamesSourceUID,
-                 int enumFileNamesLastFileIndex)
+                 int enumFileNamesLastFileIndex, const FileActionValidation& stillValid)
 {
     BOOL success = FALSE;
     lock = NULL;
     lockOwner = FALSE;
+    if (stillValid && !stillValid()) return FALSE;
 
     // obtain the full DOS name
     std::wstring dosName = GetShortPathW(name);
@@ -952,7 +576,8 @@ BOOL ViewFileInt(HWND parent, const wchar_t* name, BOOL altView, DWORD handlerID
         }
     }
 
-    if (viewer == NULL)
+    // Named choices reject a missing exact handler; legacy history keeps its fallback.
+    if (viewer == NULL && (handlerID == 0xFFFFFFFF || !stillValid))
     {
         int i;
         for (i = 0; i < masks->Count; i++)
@@ -973,7 +598,9 @@ BOOL ViewFileInt(HWND parent, const wchar_t* name, BOOL altView, DWORD handlerID
                         CPluginData* plugin = Plugins.Get(-viewer->ViewerType - 1);
                         if (plugin != NULL && plugin->SupportViewer)
                         {
-                            if (!plugin->CanViewFile(name))
+                            const auto canView = plugin->CanViewFile(name, stillValid);
+                            if (stillValid && !stillValid()) return FALSE;
+                            if (!canView)
                                 continue; // try to find another viewer, this one won't do it
                         }
                         else
@@ -987,8 +614,13 @@ BOOL ViewFileInt(HWND parent, const wchar_t* name, BOOL altView, DWORD handlerID
         }
     }
 
+    if (stillValid && !stillValid()) return FALSE;
     if (viewer != NULL)
     {
+        // Expansion and provider callbacks can rebuild the live mask arrays.
+        CViewerMasksItem owned(*viewer);
+        if (!owned.IsGood()) return FALSE;
+        viewer = &owned;
         //    if (MakeFileAvailOfflineIfOneDriveOnWin81(parent, name))
         //    {
         if (addToHistory)
@@ -1013,6 +645,7 @@ BOOL ViewFileInt(HWND parent, const wchar_t* name, BOOL altView, DWORD handlerID
                     break;
                 }
 
+                if (stillValid && !stillValid()) break;
                 MainWindow->SetDefaultDirectories();
 
                 if (expInitDirW.empty()) // matches the original ANSI "this should never happen" branch
@@ -1048,6 +681,7 @@ BOOL ViewFileInt(HWND parent, const wchar_t* name, BOOL altView, DWORD handlerID
                 request.useShowWindow = true;
                 request.showWindow = SW_SHOWNORMAL;
 
+                if (stillValid && !stillValid()) break;
                 ExternalToolResult launchResult = gViewerEditorLauncher != NULL
                                                       ? gViewerEditorLauncher->LaunchProcess(request)
                                                       : ExternalToolResult::Error(ERROR_INVALID_PARAMETER);
@@ -1107,6 +741,7 @@ BOOL ViewFileInt(HWND parent, const wchar_t* name, BOOL altView, DWORD handlerID
             BOOL lockOwnerAux = FALSE;
             // one call: OpenViewer/OpenViewerW were a pair whose only
             // difference was which half the CALL_STACK_MESSAGE printed.
+            if (stillValid && !stillValid()) break;
             BOOL viewerOpened = OpenViewer(name, vtText,
                                             place.rcNormalPosition.left,
                                             place.rcNormalPosition.top,
@@ -1135,12 +770,13 @@ BOOL ViewFileInt(HWND parent, const wchar_t* name, BOOL altView, DWORD handlerID
             CPluginData* plugin = Plugins.Get(-viewer->ViewerType - 1);
             if (plugin != NULL && plugin->SupportViewer)
             {
+                if (stillValid && !stillValid()) break;
                 if (plugin->ViewFile(name, place.rcNormalPosition.left, place.rcNormalPosition.top,
                                      place.rcNormalPosition.right - place.rcNormalPosition.left,
                                      place.rcNormalPosition.bottom - place.rcNormalPosition.top,
                                      place.showCmd, Configuration.AlwaysOnTop,
                                      returnLock, &lockAux, &lockOwnerAux,
-                                     enumFileNamesSourceUID, enumFileNamesLastFileIndex))
+                                     enumFileNamesSourceUID, enumFileNamesLastFileIndex, stillValid))
                 {
                     success = TRUE;
                     if (returnLock && lockAux != NULL)
@@ -1166,7 +802,7 @@ BOOL ViewFileInt(HWND parent, const wchar_t* name, BOOL altView, DWORD handlerID
     return success;
 }
 
-void CFilesWindow::EditFile(const wchar_t* name, DWORD handlerID)
+void CFilesWindow::EditFile(const wchar_t* name, DWORD handlerID, const FileActionValidation& stillValid)
 {
     CALL_STACK_MESSAGE3("CFilesWindow::EditFile(%ls, %u)", name, handlerID);
     if (!Is(ptDisk) && name == NULL)
@@ -1175,6 +811,7 @@ void CFilesWindow::EditFile(const wchar_t* name, DWORD handlerID)
         return;
     }
 
+    if (stillValid && !stillValid()) return;
     // verify that the file is on an accessible path
     std::wstring path;
     if (name == NULL)
@@ -1195,6 +832,7 @@ void CFilesWindow::EditFile(const wchar_t* name, DWORD handlerID)
         }
     }
 
+    if (stillValid && !stillValid()) return;
     BOOL addToHistory = name != NULL && Is(ptDisk);
 
     // Wide twin of `name`. Built from GetPathW() + f->NameW when available so
@@ -1303,7 +941,7 @@ void CFilesWindow::EditFile(const wchar_t* name, DWORD handlerID)
         }
     }
 
-    if (editor == NULL)
+    if (editor == NULL && (handlerID == 0xFFFFFFFF || !stillValid))
     {
         int i;
         for (i = 0; i < masks->Count; i++)
@@ -1327,8 +965,12 @@ void CFilesWindow::EditFile(const wchar_t* name, DWORD handlerID)
         }
     }
 
+    if (stillValid && !stillValid()) return;
     if (editor != NULL)
     {
+        CEditorMasksItem owned(*editor);
+        if (!owned.IsGood()) return;
+        editor = &owned;
         if (addToHistory)
             MainWindow->FileHistory->AddFile(fhitEdit, editor->HandlerID, name); // add file to history
 
@@ -1347,6 +989,7 @@ void CFilesWindow::EditFile(const wchar_t* name, DWORD handlerID)
                 return;
             }
 
+            if (stillValid && !stillValid()) return;
             MainWindow->SetDefaultDirectories();
 
             if (expInitDirW.empty()) // belt-and-suspenders fallback (parallel of the original ANSI "this should never happen" branch)
@@ -1384,6 +1027,7 @@ void CFilesWindow::EditFile(const wchar_t* name, DWORD handlerID)
             request.useShowWindow = true;
             request.showWindow = SW_SHOWNORMAL;
 
+            if (stillValid && !stillValid()) return;
             ExternalToolResult launchResult = gViewerEditorLauncher != NULL
                                                   ? gViewerEditorLauncher->LaunchProcess(request)
                                                   : ExternalToolResult::Error(ERROR_INVALID_PARAMETER);
@@ -1602,286 +1246,119 @@ void CFilesWindow::EditNewFile()
     EndStopRefresh(); // snooper will start again now
 }
 
-// fills the popup based on available viewers
-void CFilesWindow::FillViewWithMenu(CMenuPopup* popup)
+namespace
 {
-    CALL_STACK_MESSAGE1("CFilesWindow::FillViewWithMenu()");
-
-    // remove existing items
+void FillFileChoiceMenu(CMenuPopup* popup, sally::commands::FileChoiceKind kind)
+{
+    using namespace sally::commands;
     popup->RemoveAllItems();
-
-    // retrieve the list of viewer indexes
-    TDirectArray<CViewerMasksItem*> items(50, 10);
-    if (!FillViewWithData(&items))
-        return;
-
-    MENU_ITEM_INFO mii;
-    int i;
-    for (i = 0; i < items.Count; i++)
+    if (!MainWindow) return;
+    auto& actions = MainActions(*MainWindow);
+    const auto choices = actions.FileChoices();
+    if (!choices) return;
+    for (const auto& choice : choices->Entries)
     {
-        CViewerMasksItem* item = items[i];
-        std::wstring menuText;
-
-        int imgIndex = -1; // no icon
-        if (item->ViewerType < 0)
-        {
-            int pluginIndex = -item->ViewerType - 1;
-            CPluginData* plugin = Plugins.Get(pluginIndex);
-            menuText = plugin->Name;
-            if (plugin->PluginIconIndex != -1) // the plugin has an icon
-                imgIndex = pluginIndex;
-        }
-        if (item->ViewerType == VIEWER_EXTERNAL)
-            menuText = FormatStrW(LoadStrW(IDS_VIEWWITH_EXTERNAL), item->Command.c_str());
-        if (item->ViewerType == VIEWER_INTERNAL)
-            menuText = LoadStrW(IDS_VIEWWITH_INTERNAL);
-
-        mii.Mask = MENU_MASK_TYPE | MENU_MASK_STRING | MENU_MASK_ID | MENU_MASK_IMAGEINDEX;
-        mii.Type = MENU_TYPE_STRING;
-        mii.String = const_cast<wchar_t*>(menuText.c_str());
-        mii.ID = CM_VIEWWITH_MIN + i;
-        mii.ImageIndex = imgIndex;
-        if (mii.ID > CM_VIEWWITH_MAX)
-        {
-            TRACE_E("mii.ID > CM_VIEWWITH_MAX");
-            break;
-        }
-        popup->InsertItem(-1, TRUE, &mii);
+        if (choice.Kind != kind || !choice.NativeCommand) continue;
+        MENU_ITEM_INFO item{};
+        item.Mask = MENU_MASK_TYPE | MENU_MASK_STRING | MENU_MASK_ID | MENU_MASK_IMAGEINDEX;
+        item.Type = MENU_TYPE_STRING;
+        auto text = FileChoiceMenuText(choice.Label);
+        item.String = text.data();
+        item.ID = choice.NativeCommand;
+        item.ImageIndex = -1;
+        if (choice.ProviderInstance)
+            for (int index = 0; index < Plugins.GetCount(); ++index)
+                if (Plugins.Get(index)->ActionInstance == choice.ProviderInstance && Plugins.Get(index)->PluginIconIndex != -1)
+                { item.ImageIndex = index; break; }
+        popup->InsertItem(-1, TRUE, &item);
     }
-    if (popup->GetItemCount() == 0)
+    if (!popup->GetItemCount())
     {
-        mii.Mask = MENU_MASK_TYPE | MENU_MASK_STRING | MENU_MASK_STATE;
-        mii.Type = MENU_TYPE_STRING;
-        mii.State = MENU_STATE_GRAYED;
-        mii.String = LoadStrW(IDS_VIEWWITH_EMPTY);
-        popup->InsertItem(-1, TRUE, &mii);
+        MENU_ITEM_INFO item{};
+        item.Mask = MENU_MASK_TYPE | MENU_MASK_STRING | MENU_MASK_STATE;
+        item.Type = MENU_TYPE_STRING; item.State = MENU_STATE_GRAYED;
+        item.String = LoadStrW(kind == FileChoiceKind::View ? IDS_VIEWWITH_EMPTY : IDS_EDITWITH_EMPTY);
+        popup->InsertItem(-1, TRUE, &item);
     }
     else
+    {
         popup->AssignHotKeys();
+        actions.UpdateMenuLabels(*popup);
+    }
+}
 }
 
-BOOL CFilesWindow::FillViewWithData(TDirectArray<CViewerMasksItem*>* items)
+void CFilesWindow::FillViewWithMenu(CMenuPopup* popup)
 {
-    // merging proceeds through normal and alternate viewers
-    int type;
-    for (type = 0; type < 2; type++)
-    {
-        CViewerMasks* masks;
-        if (type == 0)
-            masks = MainWindow->ViewerMasks;
-        else
-            masks = MainWindow->AltViewerMasks;
-
-        int i;
-        for (i = 0; i < masks->Count; i++)
-        {
-            CViewerMasksItem* item = masks->At(i);
-
-            BOOL alreadyAdded = FALSE; // we do not want the item listed more than once
-
-            int j;
-            for (j = 0; j < items->Count; j++)
-            {
-                CViewerMasksItem* oldItem = items->At(j);
-
-                if (item->ViewerType == VIEWER_EXTERNAL)
-                {
-                    if (_wcsicmp(item->Command.c_str(), oldItem->Command.c_str()) == 0 &&
-                        _wcsicmp(item->Arguments.c_str(), oldItem->Arguments.c_str()) == 0 &&
-                        _wcsicmp(item->InitDir.c_str(), oldItem->InitDir.c_str()) == 0)
-                    {
-                        alreadyAdded = TRUE;
-                        break;
-                    }
-                }
-                else
-                {
-                    if (item->ViewerType == oldItem->ViewerType)
-                    {
-                        alreadyAdded = TRUE;
-                        break;
-                    }
-                }
-            }
-
-            if (!alreadyAdded)
-            {
-                items->Add(masks->At(i));
-                if (!items->IsGood())
-                {
-                    items->ResetState();
-                    return FALSE;
-                }
-            }
-        }
-    }
-    return TRUE;
-}
-
-void CFilesWindow::OnViewFileWith(int index)
-{
-    BeginStopRefresh(); // snooper takes a break
-
-    // get the list of viewer indexes
-    TDirectArray<CViewerMasksItem*> items(50, 10);
-    if (!FillViewWithData(&items))
-    {
-        EndStopRefresh(); // snooper will start again now
-        return;
-    }
-
-    if (index < 0 || index >= items.Count)
-    {
-        TRACE_E("index=" << index);
-        EndStopRefresh(); // snooper will start again now
-        return;
-    }
-
-    ViewFile(NULL, FALSE, items[index]->HandlerID, Is(ptDisk) ? EnumFileNamesSourceUID : -1,
-             -1 /* index determined by focus */);
-
-    EndStopRefresh(); // snooper will start again now
+    FillFileChoiceMenu(popup, sally::commands::FileChoiceKind::View);
 }
 
 void CFilesWindow::ViewFileWith(const wchar_t* name, HWND hMenuParent, const POINT* menuPoint, DWORD* handlerID,
                                 int enumFileNamesSourceUID, int enumFileNamesLastFileIndex)
 {
-    CALL_STACK_MESSAGE5("CFilesWindow::ViewFileWith(%ls, , , %s, %d, %d)", name,
-                        (handlerID == NULL ? "NULL" : "non-NULL"), enumFileNamesSourceUID,
-                        enumFileNamesLastFileIndex);
-    BeginStopRefresh(); // snooper takes a break
-    if (handlerID != NULL)
-        *handlerID = 0xFFFFFFFF;
-
-    CMenuPopup contextPopup(CML_FILES_VIEWWITH);
-    FillViewWithMenu(&contextPopup);
-    DWORD cmd = contextPopup.Track(MENU_TRACK_RETURNCMD | MENU_TRACK_RIGHTBUTTON,
-                                   menuPoint->x, menuPoint->y, hMenuParent, NULL);
-    if (cmd >= CM_VIEWWITH_MIN && cmd <= CM_VIEWWITH_MAX)
-    {
-        // get the list of viewer indexes
-        TDirectArray<CViewerMasksItem*> items(50, 10);
-        if (!FillViewWithData(&items))
+    using namespace sally::commands;
+    if (handlerID) *handlerID = 0xFFFFFFFF;
+    if (!MainWindow || !menuPoint) return;
+    const std::wstring ownedName = name ? name : L"";
+    auto& actions = MainActions(*MainWindow);
+    const auto choices = actions.FileChoices();
+    if (!choices) return;
+    auto hold = actions.HoldMenuOrigin();
+    auto source = actions.Capture(); source.Source = ActionSource::Menu;
+    BeginStopRefresh();
+    struct Refresh { ~Refresh() { EndStopRefresh(); } } refresh;
+    CMenuPopup popup(CML_FILES_VIEWWITH);
+    FillViewWithMenu(&popup);
+    const auto command = popup.Track(MENU_TRACK_NONOTIFY | MENU_TRACK_RETURNCMD | MENU_TRACK_RIGHTBUTTON,
+        menuPoint->x, menuPoint->y, hMenuParent, nullptr);
+    if (!command || choices->CatalogueGeneration != source.CatalogueGeneration || !actions.ValidateServiceOrigin(source)) return;
+    for (const auto& choice : choices->Entries)
+        if (choice.Kind == FileChoiceKind::View && choice.NativeCommand == command)
         {
-            EndStopRefresh(); // snooper will start again now
+            const auto id = FileChoiceActionId(choice.Id, FileChoiceScope::MainPanel);
+            if (handlerID)
+            {
+                if (actions.Query(id, source).Enabled && actions.ValidateServiceOrigin(source)) *handlerID = choice.Handler;
+            }
+            else actions.InvokeFileChoice(id, source, name ? ownedName.c_str() : nullptr, enumFileNamesSourceUID, enumFileNamesLastFileIndex);
             return;
         }
-
-        int index = cmd - CM_VIEWWITH_MIN;
-        if (handlerID == NULL)
-            ViewFile(name, FALSE, items[index]->HandlerID, enumFileNamesSourceUID, enumFileNamesLastFileIndex);
-        else
-            *handlerID = items[index]->HandlerID;
-    }
-
-    EndStopRefresh(); // snooper will start again now
 }
 
 void CFilesWindow::FillEditWithMenu(CMenuPopup* popup)
 {
-    CALL_STACK_MESSAGE1("CFilesWindow::FillEditWithMenu()");
-
-    // remove existing items
-    popup->RemoveAllItems();
-
-    // retrieve the list of editor indexes
-    CEditorMasks* masks = MainWindow->EditorMasks;
-
-    MENU_ITEM_INFO mii;
-    int i;
-    for (i = 0; i < masks->Count; i++)
-    {
-        mii.Mask = MENU_MASK_TYPE | MENU_MASK_STRING | MENU_MASK_ID;
-        mii.Type = MENU_TYPE_STRING;
-        mii.ID = CM_EDITWITH_MIN + i;
-        if (mii.ID > CM_EDITWITH_MAX)
-        {
-            TRACE_E("mii.ID > CM_EDITWITH_MAX");
-            break;
-        }
-
-        CEditorMasksItem* item = masks->At(i);
-
-        // if users have multiple rows of masks associated with one viewer/editor,
-        // insert the item into the list only once
-        BOOL alreadyAdded = FALSE;
-        int j;
-        for (j = 0; j < i; j++)
-        {
-            CEditorMasksItem* oldItem = masks->At(j);
-            if (_wcsicmp(item->Command.c_str(), oldItem->Command.c_str()) == 0 &&
-                _wcsicmp(item->Arguments.c_str(), oldItem->Arguments.c_str()) == 0 &&
-                _wcsicmp(item->InitDir.c_str(), oldItem->InitDir.c_str()) == 0)
-            {
-                alreadyAdded = TRUE;
-                break;
-            }
-        }
-        if (!alreadyAdded)
-        {
-            std::wstring menuText = FormatStrW(LoadStrW(IDS_EDITWITH_EXTERNAL), item->Command.c_str());
-            mii.String = const_cast<wchar_t*>(menuText.c_str());
-            popup->InsertItem(-1, TRUE, &mii);
-        }
-    }
-    if (popup->GetItemCount() == 0)
-    {
-        mii.Mask = MENU_MASK_TYPE | MENU_MASK_STRING | MENU_MASK_STATE;
-        mii.Type = MENU_TYPE_STRING;
-        mii.State = MENU_STATE_GRAYED;
-        mii.String = LoadStrW(IDS_EDITWITH_EMPTY);
-        popup->InsertItem(-1, TRUE, &mii);
-    }
-    else
-        popup->AssignHotKeys();
-}
-
-void CFilesWindow::OnEditFileWith(int index)
-{
-    BeginStopRefresh(); // snooper takes a break
-
-    // get the list of viewer indexes
-    // get the list of editor indexes
-    CEditorMasks* masks = MainWindow->EditorMasks;
-
-    if (index < 0 || index >= masks->Count)
-    {
-        TRACE_E("index=" << index);
-        EndStopRefresh(); // snooper will start again now
-        return;
-    }
-
-    EditFile(NULL, masks->At(index)->HandlerID);
-
-    EndStopRefresh(); // snooper will start again now
+    FillFileChoiceMenu(popup, sally::commands::FileChoiceKind::Edit);
 }
 
 void CFilesWindow::EditFileWith(const wchar_t* name, HWND hMenuParent, const POINT* menuPoint, DWORD* handlerID)
 {
-    CALL_STACK_MESSAGE3("CFilesWindow::EditFileWith(%ls, , , %s)", name,
-                        (handlerID == NULL ? "NULL" : "non-NULL"));
-    BeginStopRefresh(); // snooper takes a break
-    if (handlerID != NULL)
-        *handlerID = 0xFFFFFFFF;
-
-    // get the list of editor indexes
-    CEditorMasks* masks = MainWindow->EditorMasks;
-
-    // create menu
-    CMenuPopup contextPopup;
-    FillEditWithMenu(&contextPopup);
-    DWORD cmd = contextPopup.Track(MENU_TRACK_NONOTIFY | MENU_TRACK_RETURNCMD | MENU_TRACK_RIGHTBUTTON,
-                                   menuPoint->x, menuPoint->y, hMenuParent, NULL);
-    if (cmd >= CM_EDITWITH_MIN && cmd <= CM_EDITWITH_MAX)
-    {
-        int index = cmd - CM_EDITWITH_MIN;
-        if (handlerID == NULL)
-            EditFile(name, masks->At(index)->HandlerID);
-        else
-            *handlerID = masks->At(index)->HandlerID;
-    }
-
-    EndStopRefresh(); // snooper will start again now
+    using namespace sally::commands;
+    if (handlerID) *handlerID = 0xFFFFFFFF;
+    if (!MainWindow || !menuPoint) return;
+    const std::wstring ownedName = name ? name : L"";
+    auto& actions = MainActions(*MainWindow);
+    const auto choices = actions.FileChoices();
+    if (!choices) return;
+    auto hold = actions.HoldMenuOrigin();
+    auto source = actions.Capture(); source.Source = ActionSource::Menu;
+    BeginStopRefresh();
+    struct Refresh { ~Refresh() { EndStopRefresh(); } } refresh;
+    CMenuPopup popup;
+    FillEditWithMenu(&popup);
+    const auto command = popup.Track(MENU_TRACK_NONOTIFY | MENU_TRACK_RETURNCMD | MENU_TRACK_RIGHTBUTTON,
+        menuPoint->x, menuPoint->y, hMenuParent, nullptr);
+    if (!command || choices->CatalogueGeneration != source.CatalogueGeneration || !actions.ValidateServiceOrigin(source)) return;
+    for (const auto& choice : choices->Entries)
+        if (choice.Kind == FileChoiceKind::Edit && choice.NativeCommand == command)
+        {
+            const auto id = FileChoiceActionId(choice.Id, FileChoiceScope::MainPanel);
+            if (handlerID)
+            {
+                if (actions.Query(id, source).Enabled && actions.ValidateServiceOrigin(source)) *handlerID = choice.Handler;
+            }
+            else actions.InvokeFileChoice(id, source, name ? ownedName.c_str() : nullptr);
+            return;
+        }
 }
 
 // 2026-08-26: the narrow MakeValidFileName(char*) and CutSpacesFromBothSides(char*)
@@ -1907,6 +1384,7 @@ BOOL CutDoubleQuotesFromBothSides(wchar_t* path)
 void CFilesWindow::CreateDir(CFilesWindow* target)
 {
     CALL_STACK_MESSAGE1("CFilesWindow::CreateDir()");
+    const auto creationTab = Tabs.ActiveTab().Id;
     BeginStopRefresh(); // snooper takes a break
 
     std::wstring pathW;
@@ -1984,6 +1462,8 @@ void CFilesWindow::CreateDir(CFilesWindow* target)
 
                     NextFocusNameW = plan.nextFocus;
                     MainWindow->PostChangeOnPathNotificationW(plan.parentPath.c_str(), FALSE);
+                    if (Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree && MainWindow->FolderTrees)
+                        MainWindow->FolderTrees->Reconcile(GetPathW(), plan.fullPath, true, this, creationTab);
 
                     EndStopRefresh(); // snooper will start again now
                     return;
@@ -2054,8 +1534,10 @@ void CFilesWindow::CreateDir(CFilesWindow* target)
     EndStopRefresh(); // snooper will start again now
 }
 
-void CFilesWindow::RenameFileInternal(CFileData* f, const std::wstring& newName, BOOL* mayChange, BOOL* tryAgain)
+void CFilesWindow::RenameFileInternal(CFileData* f, const std::wstring& newName, BOOL* mayChange, BOOL* tryAgain,
+    const wchar_t* sourceParent, BOOL* renamed)
 {
+    if (renamed) *renamed = FALSE;
     *tryAgain = TRUE;
     // Do NOT clean the MASK here - only the expanded result below, as pre-unicode did.
     // MakeValidFileNameW strips a trailing dot, and a trailing dot is what makes the
@@ -2072,7 +1554,7 @@ void CFilesWindow::RenameFileInternal(CFileData* f, const std::wstring& newName,
         std::wstring finalName = MaskNameOwnedW(f->Name, formatedFileName);
         MakeValidFileNameW(finalName);
 
-        std::wstring basePath = GetPathW();
+        std::wstring basePath = sourceParent ? sourceParent : GetPathW();
         SalPathAddBackslashW(basePath);
         std::wstring tgtPathW = basePath;
         tgtPathW += finalName;
@@ -2128,7 +1610,9 @@ void CFilesWindow::RenameFileInternal(CFileData* f, const std::wstring& newName,
             {
 
             REN_OPERATION_DONE:
-
+                if (renamed) *renamed = TRUE;
+                if (MainWindow->FolderTrees && (f->Attr & FILE_ATTRIBUTE_DIRECTORY))
+                    MainWindow->FolderTrees->Reconcile(pathW, tgtPathW);
                 NextFocusNameW = finalName;
                 ret = TRUE;
             }
@@ -2262,6 +1746,9 @@ void CFilesWindow::RenameFileInternal(CFileData* f, const std::wstring& newName,
                                 }
                                 if (err == ERROR_SUCCESS)
                                 {
+                                    if (renamed) *renamed = TRUE;
+                                    if (MainWindow->FolderTrees && (f->Attr & FILE_ATTRIBUTE_DIRECTORY))
+                                        MainWindow->FolderTrees->Reconcile(pathW, tgtPathW);
                                     ret = TRUE;
                                     NextFocusNameW = finalName;
                                 }
@@ -2298,9 +1785,50 @@ void CFilesWindow::RenameFileInternal(CFileData* f, const std::wstring& newName,
     }
 }
 
+void CFilesWindow::RenameTreeFolder(const std::wstring& folder)
+{
+    if (FilesActionInProgress)
+        return;
+    const auto captured = CaptureActionSubject(atMove, 1, folder);
+    if (captured.Empty() || captured.Root || !ActionSubjectCurrent(captured))
+        return;
+    const auto& parent = captured.Selection.SourcePathW;
+    std::wstring next = captured.Selection.Items.front().NameW;
+    CActionSubjectMetadata metadata(captured);
+    CTruncatedString subject;
+    const auto renameQuestion = FormatStrW(LoadStrW(IDS_RENAME_TO), LoadStrW(IDS_QUESTION_DIRECTORY));
+    subject.SetW(renameQuestion.c_str(), folder.c_str());
+    CCopyMoveDialog dialog(HWindow, next, LoadStrW(IDS_RENAME_TITLE), &subject,
+                           IDD_RENAMEDIALOG, Configuration.QuickRenameHistory, QUICKRENAME_HISTORY_SIZE, FALSE);
+    CPanelActionOperationScope operation(FilesActionInProgress);
+    BOOL changed = FALSE;
+    while (dialog.Execute() == IDOK)
+    {
+        if (!ActionSubjectCurrent(captured))
+            break;
+        BOOL again = FALSE, renamed = FALSE;
+        RenameFileInternal(&metadata.At(0), next, &changed, &again, parent.c_str(), &renamed);
+        if (renamed && MainWindow->FolderTrees)
+        {
+            break;
+        }
+        if (!again)
+            break;
+    }
+    if (changed)
+        MainWindow->PostChangeOnPathNotificationW(parent.c_str(), TRUE);
+}
+
 void CFilesWindow::RenameFile(int specialIndex)
 {
     CALL_STACK_MESSAGE2("CFilesWindow::RenameFile(%d)", specialIndex);
+    if (Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree)
+    {
+        const auto subject = CaptureActionSubject(atMove);
+        if (!subject.Empty() && !subject.Root && ActionSubjectCurrent(subject))
+            RenameTreeFolder(subject.AbsoluteFolder);
+        return;
+    }
 
     int i;
     if (specialIndex != -1)

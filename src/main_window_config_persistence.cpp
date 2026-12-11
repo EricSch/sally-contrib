@@ -4,6 +4,7 @@
 // CommentsTranslationProject: TRANSLATED
 
 #include "precomp.h"
+#include "command_actions_native.h"
 
 #include "ui/IPrompter.h"
 #include "ui/UnicodeHistoryUtils.h"
@@ -18,7 +19,6 @@
 #include "common/update/UpdateSchedule.h"
 #include "common/fsutil.h"
 #include <shlwapi.h>
-#undef PathIsPrefix // otherwise, collision with CSalamanderGeneral::PathIsPrefix
 
 #include "toolbar.h"
 #include "stswnd.h"
@@ -1492,31 +1492,31 @@ void CMainWindow::DeleteOldConfigurations(BOOL* deleteConfigurations, BOOL autoI
 static const wchar_t* PANEL_TABS_REG_W = L"Tabs";
 static const wchar_t* PANEL_TABS_ACTIVE_REG_W = L"Active";
 
-static void SavePanelTabs(CFilesWindow* panel, HKEY panelKey)
+static void SavePanelTabs(const std::vector<sally::tabs::TabRecord>& records, std::size_t active, HKEY panelKey, const std::wstring& generation)
 {
-    std::size_t active = 0;
-    const std::vector<sally::tabs::TabRecord> records = panel->GetTabsForConfig(active);
     HKEY tabsKey;
     if (!CreateKeyW(panelKey, PANEL_TABS_REG_W, tabsKey))
         return;
     ClearKey(tabsKey); // tabs closed since the last save
+    bool complete = SetValueW(tabsKey, L"Pair Save Generation", REG_SZ, L"", (DWORD)-1) != FALSE;
     DWORD value = (DWORD)active;
-    SetValueW(tabsKey, PANEL_TABS_ACTIVE_REG_W, REG_DWORD, &value, sizeof(DWORD));
+    complete = SetValueW(tabsKey, PANEL_TABS_ACTIVE_REG_W, REG_DWORD, &value, sizeof(DWORD)) && complete;
     for (std::size_t i = 0; i < records.size(); i++)
     {
         HKEY tabKey;
         if (!CreateKeyW(tabsKey, std::to_wstring(i + 1).c_str(), tabKey))
-            break;
+        { complete = false; break; }
         const sally::tabs::TabValues values = sally::tabs::Encode(records[i]);
         for (const auto& number : values.Numbers)
         {
             DWORD data = number.second;
-            SetValueW(tabKey, number.first.c_str(), REG_DWORD, &data, sizeof(DWORD));
+            complete = SetValueW(tabKey, number.first.c_str(), REG_DWORD, &data, sizeof(DWORD)) && complete;
         }
         for (const auto& text : values.Strings)
-            SetValueW(tabKey, text.first.c_str(), REG_SZ, text.second.c_str(), (DWORD)-1);
+            complete = SetValueW(tabKey, text.first.c_str(), REG_SZ, text.second.c_str(), (DWORD)-1) && complete;
         CloseKey(tabKey);
     }
+    if (complete) SetValueW(tabsKey, L"Pair Save Generation", REG_SZ, generation.c_str(), (DWORD)-1);
     CloseKey(tabsKey);
 }
 
@@ -1524,10 +1524,12 @@ static void LoadPanelTabs(CFilesWindow* panel, HKEY panelKey)
 {
     using namespace sally::tabs;
     panel->StartupTabs.clear();
+    panel->StartupTabsGeneration.clear();
     panel->StartupActiveTab = 0;
     HKEY tabsKey;
     if (!OpenKeyW(panelKey, PANEL_TABS_REG_W, tabsKey))
         return;
+    GetStringValueW(tabsKey, L"Pair Save Generation", panel->StartupTabsGeneration);
     DWORD active = 0;
     GetValueW(tabsKey, PANEL_TABS_ACTIVE_REG_W, REG_DWORD, &active, sizeof(DWORD));
     // An active record that does not decode leaves activeIndex past the end: the panel's own
@@ -1609,7 +1611,8 @@ void CMainWindow::SavePanelConfig(CFilesWindow* panel, HKEY hSalamander, const w
         // - no ANSI rendering left to bridge.
         SetValueW(actKey, PANEL_FILTER_W, REG_SZ, panel->Filter.GetMasksString(), -1);
 
-        SavePanelTabs(panel, actKey); // the panel's tabs
+        const int snapshotSide = panel == TabsSavePanels[0] ? 0 : 1;
+        SavePanelTabs(TabsSaveRecords[snapshotSide], TabsSaveActive[snapshotSide], actKey, TabsSaveGeneration); // the panel's tabs
 
         CloseKey(actKey);
     }
@@ -1782,6 +1785,12 @@ BOOL CMainWindow::SaveConfig(HWND parent, LONG* error)
 
             //---  left and right panel
 
+            GUID tabsGuid{};
+            wchar_t generation[39]{}; // GUID textual protocol including its terminator
+            if (SUCCEEDED(CoCreateGuid(&tabsGuid))) StringFromGUID2(tabsGuid, generation, _countof(generation));
+            TabsSaveGeneration = generation;
+            TabsSavePanels[0] = LeftPanel; TabsSavePanels[1] = RightPanel;
+            GetFolderTrees().CaptureSaveSnapshot(TabsSaveRecords, TabsSaveActive);
             SavePanelConfig(LeftPanel, salamander, SALAMANDER_LEFTP_REG_W);
             SavePanelConfig(RightPanel, salamander, SALAMANDER_RIGHTP_REG_W);
 
@@ -2033,10 +2042,12 @@ BOOL CMainWindow::SaveConfig(HWND parent, LONG* error)
                          Configuration.RecycleMasks.GetMasksString(), -1);
                 SetValueW(actKey, CONFIG_SAVEONEXIT_REG_W, REG_DWORD,
                          &Configuration.AutoSave, sizeof(DWORD));
+                const auto findDisplay = Configuration.FindDisplay.Read();
+                const DWORD showGrepErrors = findDisplay.ShowErrors, findFullRow = findDisplay.FullRowSelect;
                 SetValueW(actKey, CONFIG_SHOWGREPERRORS_REG_W, REG_DWORD,
-                         &Configuration.ShowGrepErrors, sizeof(DWORD));
+                         &showGrepErrors, sizeof(DWORD));
                 SetValueW(actKey, CONFIG_FINDFULLROW_REG_W, REG_DWORD,
-                         &Configuration.FindFullRowSelect, sizeof(DWORD));
+                         &findFullRow, sizeof(DWORD));
                 SetValueW(actKey, CONFIG_FINDFILETYPEMODE_REG_W, REG_DWORD,
                          &Configuration.FindFileTypeMode, sizeof(DWORD));
                 SetValueW(actKey, CONFIG_MINBEEPWHENDONE_REG_W, REG_DWORD,
@@ -2059,6 +2070,8 @@ BOOL CMainWindow::SaveConfig(HWND parent, LONG* error)
                 }
                 sally::configuration::RegistryWriteMonitor::Record(
                     Sally::ShellProfiles::SaveShortcuts(gRegistry, actKey, Configuration.CommandShellShortcuts));
+                sally::configuration::RegistryWriteMonitor::Record(
+                    sally::commands::MainActions(*this).Save(actKey));
                 //      SetValue(actKey, CONFIG_FASTDIRMOVE_REG, REG_DWORD,
                 //               &Configuration.FastDirectoryMove, sizeof(DWORD));
                 SetValueW(actKey, CONFIG_SORTUSESLOCALE_REG_W, REG_DWORD,
@@ -2097,6 +2110,12 @@ BOOL CMainWindow::SaveConfig(HWND parent, LONG* error)
                          &Configuration.ShowPanelZoom, sizeof(DWORD));
                 SetValueW(actKey, CONFIG_SHOWTABBAR_REG_W, REG_DWORD,
                          &Configuration.ShowTabBar, sizeof(DWORD));
+                SetValueW(actKey, L"Tree Select New Folder", REG_DWORD, &Configuration.TreeSelectNewFolder, sizeof(DWORD));
+                SetValueW(actKey, L"Tree Files Show Folders", REG_DWORD, &Configuration.TreeFilesShowFolders, sizeof(DWORD));
+                SetValueW(actKey, L"Tree Typing Follow", REG_DWORD, &Configuration.TreeTypingFollow, sizeof(DWORD));
+
+                SetValueW(actKey, L"Destination Policy", REG_DWORD, &Configuration.DestinationPolicy, sizeof(DWORD));
+                SetValueW(actKey, L"Fixed Destination Folder", REG_SZ, Configuration.FixedDestinationFolder.c_str(), -1);
                 SetValueW(actKey, CONFIG_TABSATEND_REG_W, REG_DWORD,
                          &Configuration.TabsOpenAtEnd, sizeof(DWORD));
                 SetValueW(actKey, CONFIG_TABKEYSTC_REG_W, REG_DWORD,
@@ -2350,7 +2369,7 @@ BOOL CMainWindow::SaveConfig(HWND parent, LONG* error)
                 SetValueW(actKey, CONFIG_DRAGDROPMINTIME_W, REG_DWORD,
                          &Configuration.DragDropMinTime, sizeof(DWORD));
 
-                SetValueW(actKey, CONFIG_LASTFOCUSEDPAGE_W, REG_DWORD,
+                SetValueW(actKey, L"Last Focused Page V2", REG_DWORD,
                          &Configuration.LastFocusedPage, sizeof(DWORD));
                 SetValueW(actKey, CONFIG_CONFIGURATION_HEIGHT_W, REG_DWORD,
                          &Configuration.ConfigurationHeight, sizeof(DWORD));
@@ -2982,6 +3001,7 @@ BOOL CMainWindow::LoadConfig(
         HKEY actKey;
         BOOL ret = TRUE;
 
+        MarkUserMenuChanged();
         IfExistSetSplashScreenText(LoadStrW(IDS_STARTUP_CONFIG));
 
         Configuration.ConfigVersion = 1; // this configuration is from version 1.52 or older
@@ -3004,6 +3024,7 @@ BOOL CMainWindow::LoadConfig(
         //---  editors
 
         LoadEditors(salamander, SALAMANDER_EDITORS_REG, EditorMasks);
+        MarkFileChoicesChanged();
 
         //---  colors
         if (OpenKey(salamander, SALAMANDER_CUSTOMCOLORS_REG, actKey))
@@ -3658,16 +3679,19 @@ BOOL CMainWindow::LoadConfig(
                 Configuration.RecycleMasks.SetMasksString(recycleMasks.c_str());
             GetValueW(actKey, CONFIG_SAVEONEXIT_REG_W, REG_DWORD,
                      &Configuration.AutoSave, sizeof(DWORD));
+            const auto findDisplay = Configuration.FindDisplay.Read();
+            DWORD showGrepErrors = findDisplay.ShowErrors, findFullRow = findDisplay.FullRowSelect;
             GetValueW(actKey, CONFIG_SHOWGREPERRORS_REG_W, REG_DWORD,
-                     &Configuration.ShowGrepErrors, sizeof(DWORD));
+                     &showGrepErrors, sizeof(DWORD));
             GetValueW(actKey, CONFIG_FINDFULLROW_REG_W, REG_DWORD,
-                     &Configuration.FindFullRowSelect, sizeof(DWORD));
+                     &findFullRow, sizeof(DWORD));
             GetValueW(actKey, CONFIG_FINDFILETYPEMODE_REG_W, REG_DWORD,
                      &Configuration.FindFileTypeMode, sizeof(DWORD));
             if (Configuration.FindFileTypeMode < 0 || Configuration.FindFileTypeMode > 2)
                 Configuration.FindFileTypeMode = 0;
             if (Configuration.ConfigVersion <= 6)
-                Configuration.ShowGrepErrors = FALSE; // force FALSE so we don't annoy users unnecessarily (others do it this way too)
+                showGrepErrors = FALSE; // preserve the old-profile default
+            Configuration.FindDisplay.Set(showGrepErrors != 0, findFullRow != 0);
             GetValueW(actKey, CONFIG_MINBEEPWHENDONE_REG_W, REG_DWORD,
                      &Configuration.MinBeepWhenDone, sizeof(DWORD));
             GetValueW(actKey, CONFIG_CLOSESHELL_REG_W, REG_DWORD,
@@ -3734,10 +3758,22 @@ BOOL CMainWindow::LoadConfig(
                      &Configuration.ShowPanelZoom, sizeof(DWORD));
             GetValueW(actKey, CONFIG_SHOWTABBAR_REG_W, REG_DWORD,
                      &Configuration.ShowTabBar, sizeof(DWORD)); // absent: stays TRUE
+            GetValueW(actKey, L"Tree Select New Folder", REG_DWORD, &Configuration.TreeSelectNewFolder, sizeof(DWORD));
+            GetValueW(actKey, L"Tree Files Show Folders", REG_DWORD, &Configuration.TreeFilesShowFolders, sizeof(DWORD));
+            Configuration.TreeTypingFollow = 0;
+            GetValueW(actKey, L"Tree Typing Follow", REG_DWORD, &Configuration.TreeTypingFollow, sizeof(DWORD));
+            if (Configuration.TreeTypingFollow != 1)
+                Configuration.TreeTypingFollow = 0;
+
+            GetValueW(actKey, L"Destination Policy", REG_DWORD, &Configuration.DestinationPolicy, sizeof(DWORD));
+            if (Configuration.DestinationPolicy < 0 || Configuration.DestinationPolicy > 4) Configuration.DestinationPolicy = 0;
+            GetStringValueW(actKey, L"Fixed Destination Folder", Configuration.FixedDestinationFolder);
             GetValueW(actKey, CONFIG_TABSATEND_REG_W, REG_DWORD,
                      &Configuration.TabsOpenAtEnd, sizeof(DWORD));
             GetValueW(actKey, CONFIG_TABKEYSTC_REG_W, REG_DWORD,
                      &Configuration.TabKeysTotalCommander, sizeof(DWORD));
+            if (!sally::commands::MainActions(*this).Load(actKey).success)
+                TRACE_E("Named keyboard settings could not be loaded; stored generation retained.");
             GetValueW(actKey, CONFIG_SINGLECLICK_REG_W, REG_DWORD,
                      &Configuration.SingleClick, sizeof(DWORD));
             //      GetValue(actKey, CONFIG_SHOWTIPOFTHEDAY_REG, REG_DWORD,
@@ -4097,8 +4133,12 @@ BOOL CMainWindow::LoadConfig(
             GetValueW(actKey, CONFIG_DRAGDROPMINTIME_W, REG_DWORD,
                      &Configuration.DragDropMinTime, sizeof(DWORD));
 
-            GetValueW(actKey, CONFIG_LASTFOCUSEDPAGE_W, REG_DWORD,
-                     &Configuration.LastFocusedPage, sizeof(DWORD));
+            if (!GetValueW(actKey, L"Last Focused Page V2", REG_DWORD, &Configuration.LastFocusedPage, sizeof(DWORD)))
+            {
+                GetValueW(actKey, CONFIG_LASTFOCUSEDPAGE_W, REG_DWORD, &Configuration.LastFocusedPage, sizeof(DWORD));
+                if (Configuration.LastFocusedPage >= 2 && Configuration.LastFocusedPage < 27) ++Configuration.LastFocusedPage;
+            }
+            if (Configuration.LastFocusedPage < 0 || Configuration.LastFocusedPage >= 28) Configuration.LastFocusedPage = 0;
             GetValueW(actKey, CONFIG_CONFIGURATION_HEIGHT_W, REG_DWORD,
                      &Configuration.ConfigurationHeight, sizeof(DWORD));
             GetValueW(actKey, CONFIG_VIEWANDEDITEXPAND_W, REG_DWORD,
@@ -4554,6 +4594,8 @@ BOOL CMainWindow::LoadConfig(
         // The saved tabs; each panel's active tab is where the panel is now
         LeftPanel->SetTabsFromConfig(std::move(LeftPanel->StartupTabs), LeftPanel->StartupActiveTab, !leftPanelPathSet);
         RightPanel->SetTabsFromConfig(std::move(RightPanel->StartupTabs), RightPanel->StartupActiveTab, !rightPanelPathSet);
+        GetFolderTrees().Restore(!LeftPanel->StartupTabsGeneration.empty() &&
+            LeftPanel->StartupTabsGeneration == RightPanel->StartupTabsGeneration);
         LeftPanel->StartupTabs.clear();
         RightPanel->StartupTabs.clear();
 

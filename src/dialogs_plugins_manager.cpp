@@ -10,6 +10,7 @@
 #include "common/unicode/helpers.h"
 #include "common/IPathService.h"
 #include "common/OpenFileSelection.h"
+#include "common/PanelDestination.h"
 #include "common/fsutil.h" // IsTheSamePath
 #include "tasklist.h"
 #include "mainwnd.h"
@@ -28,6 +29,9 @@
 #include "common/PluginsVerPolicy.h"
 #include "common/DialogFont.h"
 #include "windows_terminal_ui.h"
+#include "command_actions_keyboard.h"
+#include "command_actions_native.h"
+#include "command_actions_native.h"
 
 static std::wstring LastSelectedPluginDLLName; // after reopening Plugins Manager, select the last chosen plugin
 
@@ -921,6 +925,7 @@ CPluginKeys::CPluginKeys(HWND hParent, CPluginData* plugin)
     HListView = NULL;
     Header = NULL;
     Plugin = plugin;
+    MenuGeneration = Plugin->ActionMenuGeneration;
     Reset = FALSE;
     HotKeys = (DWORD*)malloc(sizeof(DWORD) * Plugin->MenuItems.Count);
     if (HotKeys == NULL)
@@ -929,7 +934,14 @@ CPluginKeys::CPluginKeys(HWND hParent, CPluginData* plugin)
     {
         int i;
         for (i = 0; i < Plugin->MenuItems.Count; i++)
+        {
             HotKeys[i] = Plugin->MenuItems[i]->HotKey;
+            if (MainWindow && MainWindow->NamedActions &&
+                MainWindow->NamedActions->HasPluginMenuAction(Plugin->DLLName, Plugin->MenuItems[i]->ID))
+                HotKeys[i] = (HotKeys[i] & ~HOTKEY_MASK) |
+                    MainWindow->NamedActions->EffectivePluginHotKey(Plugin->DLLName, Plugin->MenuItems[i]->ID);
+            OriginalHotKeys.push_back(HotKeys[i]);
+        }
     }
 }
 
@@ -948,8 +960,38 @@ void CPluginKeys::CompleteReset(BOOL pluginUnloaded)
 {
     if (Reset && pluginUnloaded)
     {
+        const bool managed = MainWindow && MainWindow->NamedActions;
+        if (managed && !MainWindow->NamedActions->ResetPluginMenuBindings(Plugin->DLLName))
+        {
+            gPrompter->ShowError(LoadStrW(IDS_ERRORTITLE), LoadStrW(IDS_ACTION_UNAVAILABLE));
+            return;
+        }
         for (int i = 0; i < Plugin->MenuItems.Count; i++)
-            Plugin->MenuItems[i]->HotKey = 0; // the next Connect() restores defaults
+            Plugin->MenuItems[i]->HotKey = managed ? (Plugin->MenuItems[i]->HotKey & HOTKEY_HINT) | Plugin->MenuItems[i]->DeclaredHotKey : 0;
+        Plugin->HotKeysEnsureIntegrity();
+    }
+}
+
+void CPluginKeys::Validate(CTransferInfo& ti)
+{
+    if (MenuGeneration != Plugin->ActionMenuGeneration || OriginalHotKeys.size() != static_cast<std::size_t>(Plugin->MenuItems.Count))
+    {
+        gPrompter->ShowError(LoadStrW(IDS_ERRORTITLE), LoadStrW(IDS_ACTION_STALE));
+        ti.ErrorOn(IDL_COMMANDS);
+        return;
+    }
+    if (MainWindow && MainWindow->NamedActions)
+    {
+        std::vector<std::pair<int, WORD>> changes;
+        for (int i = 0; i < Plugin->MenuItems.Count; ++i)
+            if (HotKeys[i] != OriginalHotKeys[i])
+                changes.emplace_back(Plugin->MenuItems[i]->ID, HOTKEY_GET(HotKeys[i]));
+        sally::commands::BindingSettings draft;
+        if (!changes.empty() && !MainWindow->NamedActions->PreparePluginKeyChanges(Plugin->DLLName, changes, draft))
+        {
+            gPrompter->ShowError(LoadStrW(IDS_ERRORTITLE), LoadStrW(IDS_ACTION_UNAVAILABLE));
+            ti.ErrorOn(IDC_PLUGINKEY);
+        }
     }
 }
 
@@ -957,6 +999,25 @@ void CPluginKeys::Transfer(CTransferInfo& ti)
 {
     if (ti.Type == ttDataFromWindow)
     {
+        if (MenuGeneration != Plugin->ActionMenuGeneration || OriginalHotKeys.size() != static_cast<std::size_t>(Plugin->MenuItems.Count))
+            return;
+        if (MainWindow && MainWindow->NamedActions)
+        {
+            std::vector<std::pair<int, WORD>> changes;
+            for (int i = 0; i < Plugin->MenuItems.Count; ++i)
+                if (HotKeys[i] != OriginalHotKeys[i])
+                    changes.emplace_back(Plugin->MenuItems[i]->ID, HOTKEY_GET(HotKeys[i]));
+            if (changes.empty())
+                return;
+            sally::commands::BindingSettings draft;
+            if (!MainWindow->NamedActions->PreparePluginKeyChanges(Plugin->DLLName, changes, draft) ||
+                !MainWindow->NamedActions->Apply(draft))
+                return;
+            for (int i = 0; i < Plugin->MenuItems.Count; ++i)
+                if (HotKeys[i] != OriginalHotKeys[i])
+                    Plugin->MenuItems[i]->HotKey = HotKeys[i];
+            return;
+        }
         int i;
         for (i = 0; i < Plugin->MenuItems.Count; i++)
         {
@@ -998,6 +1059,8 @@ void CPluginKeys::SetColumnWidths()
 
 void CPluginKeys::RefreshListView(BOOL setOnly)
 {
+    if (MenuGeneration != Plugin->ActionMenuGeneration || OriginalHotKeys.size() != static_cast<std::size_t>(Plugin->MenuItems.Count))
+        return;
     SendMessage(HListView, WM_SETREDRAW, FALSE, 0);
 
     HIMAGELIST hIcons = ImageList_LoadBitmap(HInstance, MAKEINTRESOURCE(IDB_MENUITEMS), 13, 0, RGB(255, 0, 255)); // destruction is handled by the listview
@@ -1074,11 +1137,14 @@ void CPluginKeys::RefreshListView(BOOL setOnly)
 CPluginMenuItem*
 CPluginKeys::GetItem(int index)
 {
-    LVITEMW lvi;
+    if (MenuGeneration != Plugin->ActionMenuGeneration || OriginalHotKeys.size() != static_cast<std::size_t>(Plugin->MenuItems.Count))
+        return NULL;
+    LVITEMW lvi{};
     lvi.iItem = index;
     lvi.iSubItem = 0;
     lvi.mask = LVIF_PARAM;
-    ListView_GetItemW(HListView, &lvi);
+    if (!ListView_GetItemW(HListView, &lvi))
+        return NULL;
     int i = (int)lvi.lParam;
     if (i >= 0 && i < Plugin->MenuItems.Count)
         return Plugin->MenuItems[i];
@@ -1088,16 +1154,19 @@ CPluginKeys::GetItem(int index)
 CPluginMenuItem*
 CPluginKeys::GetSelectedItem(int* orgIndex)
 {
+    if (MenuGeneration != Plugin->ActionMenuGeneration || OriginalHotKeys.size() != static_cast<std::size_t>(Plugin->MenuItems.Count))
+        return NULL;
     int index = ListView_GetNextItem(HListView, -1, LVNI_SELECTED);
     if (index == -1)
         return NULL;
     if (orgIndex != NULL)
     {
-        LVITEMW lvi;
+        LVITEMW lvi{};
         lvi.iItem = index;
         lvi.iSubItem = 0;
         lvi.mask = LVIF_PARAM;
-        ListView_GetItemW(HListView, &lvi);
+        if (!ListView_GetItemW(HListView, &lvi))
+            return NULL;
         *orgIndex = (int)lvi.lParam;
     }
     return GetItem(index);
@@ -1115,6 +1184,8 @@ WORD CPluginKeys::GetHotKey(BYTE* virtKey, BYTE* mods)
 
 void CPluginKeys::EnableButtons()
 {
+    if (MenuGeneration != Plugin->ActionMenuGeneration || OriginalHotKeys.size() != static_cast<std::size_t>(Plugin->MenuItems.Count))
+        return;
     // get the selected item
     int orgIndex;
     CPluginMenuItem* item = GetSelectedItem(&orgIndex);
@@ -1148,6 +1219,8 @@ void CPluginKeys::EnableButtons()
 
 void CPluginKeys::HandleConflictWarning()
 {
+    if (MenuGeneration != Plugin->ActionMenuGeneration || OriginalHotKeys.size() != static_cast<std::size_t>(Plugin->MenuItems.Count))
+        return;
     wchar_t buff[500];
     buff[0] = 0;
 
@@ -1263,8 +1336,12 @@ CPluginKeys::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         case IDC_ASSIGN:
         {
+            if (MenuGeneration != Plugin->ActionMenuGeneration || OriginalHotKeys.size() != static_cast<std::size_t>(Plugin->MenuItems.Count))
+                return 0;
             int orgIndex;
             CPluginMenuItem* item = GetSelectedItem(&orgIndex);
+            if (item == NULL)
+                return 0;
             WORD hotKey = GetHotKey();
             // remove redundancies
             int i;
@@ -1282,6 +1359,8 @@ CPluginKeys::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         case IDC_REMOVE:
         {
+            if (MenuGeneration != Plugin->ActionMenuGeneration || OriginalHotKeys.size() != static_cast<std::size_t>(Plugin->MenuItems.Count))
+                return 0;
             int orgIndex;
             CPluginMenuItem* item = GetSelectedItem(&orgIndex);
             BOOL keyAssigned = ((item != NULL) && (HotKeys[orgIndex] & HOTKEY_MASK) != 0);
@@ -1915,6 +1994,7 @@ void CCfgPageViewers::Transfer(CTransferInfo& ti)
     {
         MainWindow->EnterViewerMasksCS();
         SourceViewerMasks->Load(ViewerMasks);
+        MainWindow->MarkFileChoicesChanged();
         MainWindow->LeaveViewerMasksCS();
     }
 }
@@ -2330,6 +2410,7 @@ void CCfgPageEditors::Transfer(CTransferInfo& ti)
     else
     {
         SourceEditorMasks->Load(EditorMasks);
+        MainWindow->MarkFileChoicesChanged();
     }
 }
 
@@ -2817,7 +2898,7 @@ CCfgPageAppearance::CCfgPageAppearance()
     LocalUseCustomPanelFont = UseCustomPanelFont;
     memcpy(&LocalPanelLogFont, &LogFont, sizeof(LocalPanelLogFont));
     LocalUseCustomConfigurationFont = UseCustomConfigurationFont;
-    LocalConfigurationLogFont = UseCustomConfigurationFont ? ConfigurationLogFont : Sally::Appearance::SystemDialogFont(0);
+    LocalConfigurationLogFont = UseCustomConfigurationFont ? ConfigurationLogFont : Sally::Appearance::LocalizedDialogFont(Sally::Appearance::SystemDialogFont(0), LanguageID);
     NotificationEnabled = TRUE;
 }
 
@@ -2862,7 +2943,7 @@ void CCfgPageAppearance::LoadControls()
 
     HANDLES(ReleaseDC(HWindow, hDC));
 
-    LOGFONTW configurationFont = LocalUseCustomConfigurationFont ? LocalConfigurationLogFont : Sally::Appearance::SystemDialogFont(0);
+    LOGFONTW configurationFont = LocalUseCustomConfigurationFont ? LocalConfigurationLogFont : Sally::Appearance::LocalizedDialogFont(Sally::Appearance::SystemDialogFont(0), LanguageID);
     hEdit = GetDlgItem(HWindow, IDE_CONFIGURATIONFONT);
     origHeight = configurationFont.lfHeight;
     configurationFont.lfHeight = GetWindowFontHeight(hEdit);
@@ -3489,8 +3570,6 @@ void CCfgPagePanels::Transfer(CTransferInfo& ti)
     ti.CheckBox(IDC_SORTNEWERONTOP, Configuration.SortNewerOnTop);
     ti.CheckBox(IDC_SORTDIRSBYEXT, Configuration.SortDirsByExt);
     ti.CheckBox(IDC_SORTDIRSBYNAME, Configuration.SortDirsByName);
-    ti.CheckBox(IDC_TABSATEND, Configuration.TabsOpenAtEnd);
-    ti.CheckBox(IDC_TABKEYSTC, Configuration.TabKeysTotalCommander);
 
     if (ti.Type == ttDataToWindow)
         EnableControls();
@@ -3519,6 +3598,99 @@ CCfgPagePanels::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 //
 // ****************************************************************************
+// Tab configuration uses the normal configuration draft: no live effects before Apply.
+CCfgPageTabs::CCfgPageTabs()
+    : CCommonPropSheetPage(NULL, HLanguage, IDD_CFGPAGE_TABS, IDD_CFGPAGE_TABS, PSP_USETITLE, NULL)
+{
+}
+
+namespace
+{
+constexpr int DestinationChoices[] = {0, 2, 3, 4, 1};
+constexpr int DestinationLabels[] = {IDS_DESTINATION_RECENT, IDS_DESTINATION_NEAREST,
+    IDS_DESTINATION_SUCCESS, IDS_DESTINATION_FIXED, IDS_DESTINATION_ASK};
+constexpr int DestinationNotes[] = {IDS_DESTINATION_NOTE_RECENT, IDS_DESTINATION_NOTE_ASK,
+    IDS_DESTINATION_NOTE_NEAREST, IDS_DESTINATION_NOTE_SUCCESS, IDS_DESTINATION_NOTE_FIXED};
+int SelectedDestinationPolicy(HWND window)
+{
+    const auto index = SendDlgItemMessage(window, IDC_DESTINATION_POLICY, CB_GETCURSEL, 0, 0);
+    return index >= 0 && index < _countof(DestinationChoices) ? DestinationChoices[index] : 0;
+}
+}
+
+void CCfgPageTabs::Transfer(CTransferInfo& ti)
+{
+    ti.CheckBox(IDC_TABSATEND, Configuration.TabsOpenAtEnd);
+    ti.CheckBox(IDC_TREE_SELECTNEW, Configuration.TreeSelectNewFolder);
+    ti.CheckBox(IDC_TREE_REVEAL_ACTIVATE, Configuration.TreeFilesShowFolders);
+    if (ti.Type == ttDataToWindow)
+    {
+        SendDlgItemMessage(HWindow, IDC_TREE_SEARCH_FOLLOW, CB_RESETCONTENT, 0, 0);
+        for (const auto text : {IDS_TREE_TYPING_EXIT, IDS_TREE_TYPING_LIVE})
+            SendDlgItemMessageW(HWindow, IDC_TREE_SEARCH_FOLLOW, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadStrW(text)));
+        SendDlgItemMessage(HWindow, IDC_TREE_SEARCH_FOLLOW, CB_SETCURSEL, Configuration.TreeTypingFollow == 1 ? 1 : 0, 0);
+    }
+    else
+        Configuration.TreeTypingFollow = SendDlgItemMessage(HWindow, IDC_TREE_SEARCH_FOLLOW, CB_GETCURSEL, 0, 0) == 1 ? 1 : 0;
+    ti.EditLineW(IDE_FIXED_DESTINATION, Configuration.FixedDestinationFolder);
+    if (ti.Type == ttDataToWindow)
+    {
+        SendDlgItemMessage(HWindow, IDC_DESTINATION_POLICY, CB_RESETCONTENT, 0, 0);
+        for (int i = 0; i < _countof(DestinationChoices); ++i)
+        {
+            SendDlgItemMessageW(HWindow, IDC_DESTINATION_POLICY, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(LoadStrW(DestinationLabels[i])));
+            if (DestinationChoices[i] == sally::tabs::NormalizeDestinationPolicy(Configuration.DestinationPolicy))
+                SendDlgItemMessage(HWindow, IDC_DESTINATION_POLICY, CB_SETCURSEL, i, 0);
+        }
+        EnableControls();
+    }
+    else Configuration.DestinationPolicy = SelectedDestinationPolicy(HWindow);
+}
+
+void CCfgPageTabs::Validate(CTransferInfo& ti)
+{
+    if (SelectedDestinationPolicy(HWindow) == static_cast<int>(sally::tabs::DestinationPolicy::FixedFolder))
+    {
+        const auto path = GetWindowTextStringW(GetDlgItem(HWindow, IDE_FIXED_DESTINATION));
+        if (!sally::tabs::IsAbsoluteDestinationFolder(path))
+        {
+            gPrompter->ShowError(LoadStrW(IDS_ERRORTITLE), LoadStrW(IDS_DESTINATION_INVALID));
+            ti.ErrorOn(IDE_FIXED_DESTINATION);
+        }
+    }
+}
+
+void CCfgPageTabs::EnableControls()
+{
+    const int policy = SelectedDestinationPolicy(HWindow);
+    SetDlgItemTextW(HWindow, IDC_DESTINATION_NOTE, LoadStrW(DestinationNotes[policy]));
+    const int show = policy == 4 ? SW_SHOW : SW_HIDE;
+    for (const int id : {IDC_FIXED_DESTINATION_LABEL, IDE_FIXED_DESTINATION, IDB_FIXED_DESTINATION})
+        ShowWindow(GetDlgItem(HWindow, id), show);
+}
+
+INT_PTR CCfgPageTabs::DialogProc(UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_NOTIFY && lParam && reinterpret_cast<NMHDR*>(lParam)->code == PSN_KILLACTIVE)
+    {
+        SetWindowLongPtr(HWindow, DWLP_MSGRESULT, FALSE); // Keep invalid drafts editable across pages; Apply/OK validates all.
+        return TRUE;
+    }
+    if (message == WM_COMMAND)
+    {
+        if (LOWORD(wParam) == IDC_DESTINATION_POLICY && HIWORD(wParam) == CBN_SELCHANGE) EnableControls();
+        if (LOWORD(wParam) == IDB_FIXED_DESTINATION)
+        {
+            const auto initial = GetWindowTextStringW(GetDlgItem(HWindow, IDE_FIXED_DESTINATION));
+            std::wstring path;
+            if (GetTargetDirectoryW(HWindow, HWindow, LoadStrW(IDS_DESTINATION_FIXED), LoadStrW(IDS_DESTINATION_NOTE_FIXED), path, FALSE, initial.c_str()))
+                SetDlgItemTextW(HWindow, IDE_FIXED_DESTINATION, path.c_str());
+        }
+    }
+    return CCommonPropSheetPage::DialogProc(message, wParam, lParam);
+}
+
 // CTaskListDialog
 //
 
@@ -3861,6 +4033,17 @@ INT_PTR CCfgPageKeyboard::DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
         {
             OpenHtmlHelp(NULL, HWindow, HHCDisplayContext, CM_HELP_KEYBOARD, FALSE);
             return 0;
+        }
+        if (LOWORD(wParam) == IDC_ACTION_KEYBOARD && MainWindow && MainWindow->NamedActions)
+        {
+            std::vector<sally::commands::Chord> reserved;
+            const unsigned modifiers[] = {sally::commands::Control, sally::commands::Shift, sally::commands::Alt};
+            for (std::size_t slot = 1; slot < LocalShellTargets.size(); ++slot)
+                if (LocalShellTargets[slot].kind != ShellTargetKind::Unassigned)
+                    for (const auto extended : {0u, static_cast<unsigned>(sally::commands::Extended)})
+                        reserved.push_back({VK_DIVIDE, static_cast<std::uint16_t>(modifiers[slot - 1] | extended)});
+            sally::commands::ShowKeyboardEditor(HWindow, *MainWindow->NamedActions, {}, reserved);
+            return TRUE;
         }
         if (LOWORD(wParam) == IDC_SHELL_REFRESH)
         {

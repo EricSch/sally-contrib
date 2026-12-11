@@ -13,6 +13,8 @@
 #include "plugins.h"
 #include "fileswnd.h"
 #include "editwnd.h"
+#include "command_actions_context.h"
+#include "command_actions_native.h"
 #include "stswnd.h"
 #include "darkmode.h"
 #include "common/CommandShellService.h"
@@ -340,12 +342,15 @@ BSHandlerSubclassProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
         break;
     }
 
-    case WM_DESTROY:
+    case WM_NCDESTROY:
     {
-        // clean up the stored OldWndProc
-        // W forms, matching AttachBackspaceHandler's install.
+        // Keep the entire subclass chain through WM_NCDESTROY. Autocomplete
+        // and common-controls subclasses installed above us release their COM
+        // references there. Restoring our predecessor at WM_DESTROY bypassed
+        // that cleanup and leaked one suggestion source per Copy dialog.
         WNDPROC currentWndProc = (WNDPROC)GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
-        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)OldWndProc);
+        if (currentWndProc == BSHandlerSubclassProc)
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)OldWndProc);
 
         RemovePropA(hwnd, BACKSPACE_SUBCLASSPROC);
         break;
@@ -480,6 +485,15 @@ LRESULT
 CEditLine::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     SLOW_CALL_STACK_MESSAGE4("CEditLine::WindowProc(0x%X, 0x%IX, 0x%IX)", uMsg, wParam, lParam);
+    if (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN)
+    {
+        MSG input{}; input.hwnd = HWindow; input.message = uMsg; input.wParam = wParam; input.lParam = lParam;
+        if (sally::commands::MainActionTextInputProtected(MainWindow, input))
+        {
+            SkipCharacter = FALSE;
+            return CWindow::WindowProc(uMsg, wParam, lParam); // Native editing retains priority over command-line navigation shortcuts.
+        }
+    }
     switch (uMsg)
     {
     case WM_CHAR:
@@ -664,6 +678,7 @@ CEditLine::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_SETFOCUS:
     {
+        sally::commands::TrackActionTextComposition(HWindow);
         SelChangeDisabled = TRUE;
         LRESULT res = CWindow::WindowProc(uMsg, wParam, lParam);
         SelChangeDisabled = FALSE;
@@ -788,15 +803,6 @@ CEditLine::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             panel->SelectItems = !panel->GetSel(panel->FocusedIndex);
         }
 
-        // Ctrl+Shift+Down opened the command line from the panel; it also goes back
-        if (wParam == VK_DOWN && controlPressed && shiftPressed && !altPressed &&
-            !MainWindow->EditWindow->Dropped())
-        {
-            if (firstPress) // a held key stays here instead of flipping between panel and command line
-                MainWindow->FocusPanel(MainWindow->GetActivePanel());
-            return 0;
-        }
-
         if (MainWindow->EditWindow->Dropped())
             break;
         else
@@ -855,126 +861,19 @@ CEditLine::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
       }
 */
 
-        if (wParam >= '0' && wParam <= '9')
+
+        if (controlPressed && !altPressed && !shiftPressed && (wParam == VK_OEM_PLUS || wParam == VK_OEM_MINUS))
         {
-            BOOL exit = FALSE;
-            // define hot path
-            if (shiftPressed && controlPressed && !altPressed)
-            {
-                MainWindow->GetActivePanel()->SetUnescapedHotPath((char)wParam == '0' ? 9 : (char)wParam - '1');
-                if (!Configuration.HotPathAutoConfig)
-                    MainWindow->GetActivePanel()->DirectoryLine->FlashText();
-                exit = TRUE;
-            }
-
-            // go to hot path
-
-            // I cannot type the characters @, L, $, {, [, ], } on the command line in
-            // Open Salamander. With my Danish keyboard these characters all require me
-            // to press AltGr+<a digit> (= Ctrl+Alt+<digit>), but to Salamander this has a
-            // special meaning, which seems to be: "go to hot path in the non-focused
-            // panel". I am not interested in this special Alt-Ctrl-functionality in
-            // Salamander, I am definitely more interested in being able to type the
-            // mentioned characters on the command line.
-            if ((controlPressed && !shiftPressed && !altPressed) /* || // Shift+number from the edit line won't work (you need to type '*' and others)
-            (Configuration.ShiftForHotPaths && !controlPressed && shiftPressed) */
-            )
-            {
-                MainWindow->GetActivePanel()->GotoHotPath((char)wParam == '0' ? 9 : (char)wParam - '1');
-                /*
-          if (altPressed)
-            MainWindow->GetNonActivePanel()->GotoHotPath((char)wParam == '0' ? 9 : (char)wParam - '1');
-          else
-            MainWindow->GetActivePanel()->GotoHotPath((char)wParam == '0' ? 9 : (char)wParam - '1');
-          */
-                exit = TRUE;
-            }
-
-            if (exit)
-            {
-                SkipCharacter = TRUE;
-                return 0;
-            }
-        }
-
-        if (wParam == VK_BACK && (!controlPressed && !altPressed && shiftPressed))
-        { // Shift+backspace
             SkipCharacter = TRUE;
-            MainWindow->GetActivePanel()->GotoRoot();
+            PostMessage(MainWindow->HWindow, WM_COMMAND, wParam == VK_OEM_PLUS ? CM_ACTIVESELECT : CM_ACTIVEUNSELECT, 0);
             return 0;
-        }
-
-        if (controlPressed && !altPressed)
-        {
-            if (!shiftPressed)
-            {
-                if (wParam == 0xBF) // Ctrl+'/'
-                {
-                    SkipCharacter = TRUE;
-                    PostMessage(MainWindow->HWindow, WM_COMMAND, CM_DOSSHELL, 0);
-                    return 0;
-                }
-
-                if (wParam == 0xBB) // Ctrl+'+'
-                {
-                    SkipCharacter = TRUE;
-                    PostMessage(MainWindow->HWindow, WM_COMMAND, CM_ACTIVESELECT, 0);
-                    return 0;
-                }
-
-                if (wParam == 0xBD) // Ctrl+'-'
-                {
-                    SkipCharacter = TRUE;
-                    PostMessage(MainWindow->HWindow, WM_COMMAND, CM_ACTIVEUNSELECT, 0);
-                    return 0;
-                }
-
-                if (wParam == VK_BACKSLASH) // Ctrl+'\\'
-                {
-                    SkipCharacter = TRUE;
-                    MainWindow->GetActivePanel()->GotoRoot();
-                    return 0;
-                }
-            }
         }
 
         switch (wParam)
         {
         case VK_RETURN:
         {
-            if (controlPressed && !altPressed) // filename of the selected file to the command line
-            {
-                SkipCharacter = TRUE;
-                std::wstring nameW;
-                CFilesWindow* p = MainWindow->GetActivePanel();
-                if (p->FocusedIndex >= 0 &&
-                    p->FocusedIndex < p->Files->Count + p->Dirs->Count)
-                {
-                    CFileData* file = (p->FocusedIndex < p->Dirs->Count) ? &p->Dirs->At(p->FocusedIndex) : &p->Files->At(p->FocusedIndex - p->Dirs->Count);
-                    // NameW when the name needs it; DosName is 8.3 and ASCII
-                    // by definition, so it is faithful as-is.
-                    if (shiftPressed) // DOS name
-                    {
-                        // A DOS 8.3 name is ASCII by construction, so widen it byte-for-byte
-                        // rather than through a code-page conversion - there is nothing for
-                        // CP_ACP to decide, and saying so keeps the conversion count honest.
-                        nameW = (file->DosName == NULL)
-                                    ? file->Name
-                                    : std::wstring(file->DosName, file->DosName + wcslen(file->DosName));
-                    }
-                    else
-                    {
-                        nameW = file->Name;
-                    }
-                }
-                else
-                    return 0;
-                nameW = sally::input::QuoteCommandLinePath(nameW);
-                nameW += L' ';
-                InsertTextW(nameW.c_str());
-                return 0;
-            }
-            else
+            if (!controlPressed)
             {
                 if (shiftPressed)
                 {
@@ -997,28 +896,7 @@ CEditLine::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         case VK_INSERT:
         {
-            if (!shiftPressed && !controlPressed && altPressed ||
-                shiftPressed && !controlPressed && altPressed)
-            { // clipboard: (full) name of focused item
-                CCopyFocusedNameModeEnum mode;
-                if (!shiftPressed && !controlPressed && altPressed)
-                    mode = cfnmFull;
-                else
-                    mode = cfnmShort;
-                MainWindow->GetActivePanel()->CopyFocusedNameToClipboard(mode);
-                return 0;
-            }
-            if (!shiftPressed && controlPressed && altPressed)
-            { // clipboard: current full path
-                MainWindow->GetActivePanel()->CopyCurrentPathToClipboard();
-                return 0;
-            }
-            if (shiftPressed && controlPressed && !altPressed)
-            { // clipboard: (full) UNC name of focused item
-                MainWindow->GetActivePanel()->CopyFocusedNameToClipboard(cfnmUNC);
-                return 0;
-            }
-            if (controlPressed || shiftPressed)
+            if (controlPressed || shiftPressed || altPressed)
                 break;
             MainWindow->GetActivePanel()->SelectFocusedIndex();
             return 0;
@@ -1036,46 +914,6 @@ CEditLine::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 }
                 SkipCharacter = TRUE;
                 MainWindow->FocusPanel(MainWindow->GetActivePanel());
-                return 0;
-            }
-            break;
-        }
-
-        case VK_LBRACKET:
-        case VK_RBRACKET:
-        case VK_SPACE:
-        {
-            if (controlPressed && !altPressed)
-            {
-                SkipCharacter = TRUE;
-                // Ctrl+[ / Ctrl+] / Ctrl+Space insert a panel path into the
-                // command line. Taken from the CP_ACP mirror they inserted a path that may
-                // name nothing - and the command line now runs exactly what it holds.
-                const wchar_t* s = NULL;
-                switch (wParam)
-                {
-                case VK_LBRACKET:
-                    s = MainWindow->LeftPanel->Is(ptDisk) ? MainWindow->LeftPanel->GetPathW() : NULL;
-                    break;
-                case VK_RBRACKET:
-                    s = MainWindow->RightPanel->Is(ptDisk) ? MainWindow->RightPanel->GetPathW() : NULL;
-                    break;
-                default:
-                    s = MainWindow->GetActivePanel()->Is(ptDisk) ? MainWindow->GetActivePanel()->GetPathW() : NULL;
-                    break;
-                }
-                if (s != NULL)
-                {
-                    std::wstring pathW(s);
-                    if (shiftPressed) // DOS path
-                    {
-                        std::wstring shortPath = GetShortPathW(s);
-                        if (!shortPath.empty())
-                            pathW = std::move(shortPath);
-                    }
-                    SalPathAddBackslashW(pathW);
-                    InsertTextW(pathW.c_str());
-                }
                 return 0;
             }
             break;

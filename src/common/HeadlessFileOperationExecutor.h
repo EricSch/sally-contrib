@@ -37,6 +37,7 @@ inline IFileSystem* OpExecFs()
 struct CFileOperationExecutionState
 {
     bool RenameAllConflicts = false;
+    bool HadOmissions = false;
     bool OverwriteAll = false;
     bool SkipAllOverwrites = false;
     bool SkipAllErrors = false;

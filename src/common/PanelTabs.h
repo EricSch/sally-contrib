@@ -10,15 +10,50 @@
 #pragma once
 
 #include <windows.h>
+#include <array>
 
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace sally::tabs
 {
+
+// A tab's color, chosen separately for light and dark mode. The numbers are saved: keep them.
+enum class TabColor : std::uint8_t
+{
+    Default = 0, // follows the theme
+    Red,
+    Orange,
+    Amber,
+    Green,
+    Teal,
+    Blue,
+    Purple,
+    Pink,
+};
+inline constexpr int kTabColorCount = 9; // Default and the eight colors
+
+// How a colored tab is drawn in one mode: its tint, the stronger line that marks it while it is the
+// active tab, and its text. Light mode pairs pale tints with deep lines and dark text; dark mode
+// pairs deep tints with bright lines and light text.
+struct TabColorShades
+{
+    COLORREF Tint;
+    COLORREF Line;
+    COLORREF Text;
+};
+// False for Default (and any number outside the palette): the tab keeps the theme's colors.
+bool ShadesFor(TabColor color, bool dark, TabColorShades& shades);
+
+// The Tab Color dialog's buttons are kTabColorCount consecutive control ids in TabColor order. A
+// click on one picks its color; so does OK (Enter) while one of them has the focus. Anything else,
+// such as Enter on the mode switch, picks nothing and leaves the tab as it was.
+bool ColorFromDialogCommand(int command, int focusedControl, int firstButton, int okCommand, TabColor& color);
 
 // The same numbering as CPathHistoryItem's type.
 enum class LocationKind : int
@@ -28,10 +63,35 @@ enum class LocationKind : int
     PluginFS = 2,
 };
 
+enum class TabRole : int
+{
+    Browser = 0,
+    Tree = 1,
+    OwnedFiles = 2, // legacy codec input only; new live file tabs are Browser
+};
+
+struct PanelLocation
+{
+    LocationKind Kind = LocationKind::Disk;
+    std::wstring Primary, Secondary;
+};
+
 struct TabRecord
 {
     std::uint32_t Id = 0; // unique within the session, never reused; assigned by the set
     LocationKind Kind = LocationKind::Disk;
+    TabRole Role = TabRole::Browser;
+    std::uint64_t PairKey = 0; // persisted relationship, independent of panel-local runtime ids
+    std::uint64_t Lifetime = 0; // endpoint incarnation, independent of relationship lifetime
+    // Transient decode provenance, never written. It prevents mixed/invalid legacy links.
+    unsigned DecodedSchema = 2;
+    int LegacyRole = 0;
+    bool ShowFolders = true;
+    unsigned SyncMarker = 0;
+    std::optional<PanelLocation> PendingLocation;
+    std::vector<std::wstring> ExpandedFolders;
+    std::wstring TreeTopFolder;
+    std::vector<std::wstring> SelectedNames; // value-owned selection for pair Duplicate/Reopen
     std::wstring Primary;   // disk path, archive file or plugin file system name
     std::wstring Secondary; // path inside the archive, or the file system's user part
     int ViewTemplate = 2;   // index of the panel's view template (2 = Detailed)
@@ -46,7 +106,23 @@ struct TabRecord
     bool Dormant = false;
     std::wstring Title; // a name the user gave the tab; empty shows the location's name
     bool Locked = false; // a locked tab cannot be closed (it can still change folders)
+    TabColor LightColor = TabColor::Default;
+    TabColor DarkColor = TabColor::Default;
+
+    TabColor ColorFor(bool dark) const { return dark ? DarkColor : LightColor; }
 };
+
+struct ClosedTabRecord
+{
+    TabRecord Tab;
+};
+
+// A new tab starts uncolored in both modes; Duplicate and Reopen keep both colors.
+inline void ClearColors(TabRecord& record)
+{
+    record.LightColor = TabColor::Default;
+    record.DarkColor = TabColor::Default;
+}
 
 class PanelTabSet
 {
@@ -54,6 +130,13 @@ public:
     static constexpr std::size_t kMaxTabs = 32;
     static constexpr std::size_t kMaxClosed = 10;
     static constexpr std::size_t npos = static_cast<std::size_t>(-1);
+    struct OrdinaryTabRecency
+    {
+        std::array<std::uint32_t, kMaxTabs> Ids{};
+        std::size_t Count = 0;
+        const std::uint32_t* begin() const { return Ids.data(); }
+        const std::uint32_t* end() const { return Ids.data() + Count; }
+    };
 
     // A set always holds at least one tab; the first one starts empty (the panel fills it).
     PanelTabSet();
@@ -65,6 +148,15 @@ public:
     const TabRecord& ActiveTab() const { return Tabs[ActiveIndex]; }
     TabRecord& ActiveTab() { return Tabs[ActiveIndex]; }
     std::size_t IndexOf(std::uint32_t id) const;
+    void RetainIdentityHighWater(const PanelTabSet& newer) { if (newer.NextId > NextId) NextId = newer.NextId; }
+    using DestinationIdentity = std::shared_ptr<const unsigned char>;
+    const DestinationIdentity& DestinationSession() const { return DestinationSessionIdentity; }
+    std::size_t RestoreAfterCompanion(std::uint32_t removing) const;
+    void SeedOrdinaryRecency();
+    void RecordCommittedActivation();
+    const OrdinaryTabRecency& OrdinaryRecency() const { return OrdinaryMru; }
+    std::optional<PanelLocation> SuccessfulDestination(const std::wstring& family) const;
+    void RecordSuccessfulDestination(const std::wstring& family, PanelLocation location);
 
     bool IsFull() const { return Tabs.size() >= kMaxTabs; }
     // Inserts a copy of 'record' (with a fresh id) right after the active tab, or after the last
@@ -78,6 +170,7 @@ public:
         LastTab,  // the only tab cannot be closed
         NotFound, // index out of range
         Locked,   // a locked tab stays open
+        Paired,   // pair lifecycle belongs to the cross-panel coordinator
     };
     // Closes the tab; it goes onto the reopen stack. When the active tab closes, the tab to its
     // right becomes active (or the one to its left when it was the last).
@@ -88,6 +181,8 @@ public:
     std::size_t CloseOthers(std::size_t index);
     // Locks or unlocks a tab; returns false for a bad index.
     bool SetLocked(std::size_t index, bool locked);
+    // Sets a tab's color for one mode; the other mode keeps its own. False for a bad index.
+    bool SetColor(std::size_t index, bool dark, TabColor color);
     // Gives a tab its own name; an empty name goes back to the location's name.
     bool Rename(std::size_t index, const std::wstring& title);
     bool CanReopen() const { return !Closed.empty(); }
@@ -109,19 +204,24 @@ public:
     std::size_t ClosedCount() const { return Closed.size(); }
 
 private:
+    friend class PanelTabPairs;
     std::vector<TabRecord> Tabs;
-    std::vector<TabRecord> Closed; // the most recent at the back
+    std::vector<ClosedTabRecord> Closed; // the most recent at the back
     std::size_t ActiveIndex = 0;
     std::uint32_t NextId = 1;
+    bool OrdinaryMruSeeded = false;
+    OrdinaryTabRecency OrdinaryMru;
+    DestinationIdentity DestinationSessionIdentity = std::make_shared<const unsigned char>(0);
+    std::map<std::wstring, PanelLocation> SuccessfulDestinations; // Session only; travels with panel on swap.
 
-    std::uint32_t TakeId() { return NextId++; }
+    std::uint32_t TakeId() { return NextId == UINT32_MAX ? 0 : NextId++; }
     CloseResult Erase(std::size_t index, bool remember);
 };
 
 // The text on a tab: the folder's name ("C:\" for a drive root, the share for "\\server\share"),
 // "pack.zip" or "pack.zip > docs" inside an archive, and the last part of a plugin file system's
 // path ("ftp: pub").
-std::wstring DisplayTitle(const TabRecord& record);
+std::wstring DisplayTitle(const TabRecord& record, const std::wstring& filesTitle = L"Files");
 // The full location for the tooltip and Copy Path.
 std::wstring FullLocation(const TabRecord& record);
 
@@ -134,6 +234,8 @@ struct TabValues
 };
 
 inline constexpr wchar_t kTabValueKind[] = L"Kind";
+inline constexpr wchar_t kTabValueRole[] = L"Role";
+inline constexpr wchar_t kTabValuePair[] = L"Pair Key";
 inline constexpr wchar_t kTabValuePath[] = L"Path W";
 inline constexpr wchar_t kTabValueInner[] = L"Inner W";
 inline constexpr wchar_t kTabValueView[] = L"View Type";
@@ -145,11 +247,27 @@ inline constexpr wchar_t kTabValueFocus[] = L"Focus W";
 inline constexpr wchar_t kTabValueTop[] = L"Top Index";
 inline constexpr wchar_t kTabValueTitle[] = L"Title W";
 inline constexpr wchar_t kTabValueLocked[] = L"Locked";
+inline constexpr wchar_t kTabValueLightColor[] = L"Color Light";
+inline constexpr wchar_t kTabValueDarkColor[] = L"Color Dark";
+inline constexpr wchar_t kTabValueExpansion[] = L"Tree Expansion W";
+inline constexpr wchar_t kTabValueTreeTop[] = L"Tree Top W";
+inline constexpr wchar_t kTabValueSelection[] = L"Files Selection W";
+inline constexpr wchar_t kTabValueSchema[] = L"Schema Version";
+inline constexpr wchar_t kTabValuePresentation[] = L"Presentation";
+inline constexpr wchar_t kTabValueShowFolders[] = L"Show Folders";
+inline constexpr wchar_t kTabValueLink[] = L"Link Key";
+inline constexpr wchar_t kTabValueMarker[] = L"Link Marker";
+inline constexpr wchar_t kTabValuePendingKind[] = L"Pending Kind";
+inline constexpr wchar_t kTabValuePendingPath[] = L"Pending Path W";
+inline constexpr wchar_t kTabValuePendingInner[] = L"Pending Inner W";
 // The names Decode reads, for a loader that asks for each value by name.
-inline constexpr const wchar_t* kTabNumberValues[] = {kTabValueKind, kTabValueView, kTabValueSort, kTabValueReverse,
-                                                      kTabValueFilterEnabled, kTabValueTop, kTabValueLocked};
-inline constexpr const wchar_t* kTabStringValues[] = {kTabValuePath, kTabValueInner, kTabValueFilter, kTabValueFocus,
-                                                      kTabValueTitle};
+inline constexpr const wchar_t* kTabNumberValues[] = {kTabValueKind, kTabValueRole, kTabValueView, kTabValueSort, kTabValueReverse,
+                                                      kTabValueFilterEnabled, kTabValueTop, kTabValueLocked,
+                                                      kTabValueLightColor, kTabValueDarkColor, kTabValueSchema,
+                                                      kTabValuePresentation, kTabValueShowFolders, kTabValueMarker, kTabValuePendingKind};
+inline constexpr const wchar_t* kTabStringValues[] = {kTabValuePath, kTabValueInner, kTabValuePair, kTabValueFilter, kTabValueFocus,
+                                                      kTabValueTitle, kTabValueExpansion, kTabValueTreeTop, kTabValueSelection,
+                                                      kTabValueLink, kTabValuePendingPath, kTabValuePendingInner};
 
 TabValues Encode(const TabRecord& record);
 // False for a record that cannot be restored (no path, unknown kind). The view index is clamped to
@@ -163,6 +281,7 @@ struct StripMetrics
     int MinWidth = 60;    // narrowest tab
     int MaxWidth = 220;   // widest tab
     int ListButtonWidth = 20;
+    int NewTabWidth = 0;  // the fixed new-tab (+) button at the right edge; 0 for none
 };
 
 struct StripLayout
@@ -176,6 +295,8 @@ struct StripLayout
     std::vector<Slot> Slots; // one per tab
     int ListButtonLeft = 0;
     int ListButtonRight = 0;
+    bool NewTab = false;     // the + button is shown at NewTabLeft, the strip's right edge
+    int NewTabLeft = 0;      // the tabs and the list button stay left of it
 };
 
 // preferred: each tab's preferred width (title plus padding). If a tab fits, the active tab is visible.
@@ -190,6 +311,7 @@ enum class StripHitKind
     None,
     Tab,
     ListButton,
+    NewTab,
 };
 struct StripHit
 {
@@ -197,5 +319,9 @@ struct StripHit
     std::size_t Index = PanelTabSet::npos;
 };
 StripHit HitTestStrip(const StripLayout& layout, int x);
+
+// The + button's tooltip from a menu label: the shortcut column, a "(&N)" mnemonic group (as in
+// Korean and Chinese labels) and single ampersands are dropped; "&&" becomes "&".
+std::wstring NewTabButtonLabel(const std::wstring& menuText);
 
 } // namespace sally::tabs

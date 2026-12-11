@@ -115,6 +115,26 @@ BEGIN
     DEFPUSHBUTTON   "Zavrieť",IDOK,242,178,60,16
 END
 
+IDD_TAB_COLOR DIALOGEX 0, 0, 230, 128
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Farba karty"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    CONTROL         "&Svetlý režim",IDC_TAB_COLOR_LIGHT,"Button",BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP,8,7,104,10
+    CONTROL         "&Tmavý režim",IDC_TAB_COLOR_DARK,"Button",BS_AUTORADIOBUTTON,118,7,104,10
+    CONTROL         "Červená",IDC_TAB_COLOR_RED,"Button",BS_OWNERDRAW | WS_TABSTOP | WS_GROUP,8,22,51,30
+    CONTROL         "Oranžová",IDC_TAB_COLOR_ORANGE,"Button",BS_OWNERDRAW | WS_TABSTOP,63,22,51,30
+    CONTROL         "Jantárová",IDC_TAB_COLOR_AMBER,"Button",BS_OWNERDRAW | WS_TABSTOP,118,22,51,30
+    CONTROL         "Zelená",IDC_TAB_COLOR_GREEN,"Button",BS_OWNERDRAW | WS_TABSTOP,173,22,51,30
+    CONTROL         "Tyrkysová",IDC_TAB_COLOR_TEAL,"Button",BS_OWNERDRAW | WS_TABSTOP,8,56,51,30
+    CONTROL         "Modrá",IDC_TAB_COLOR_BLUE,"Button",BS_OWNERDRAW | WS_TABSTOP,63,56,51,30
+    CONTROL         "Fialová",IDC_TAB_COLOR_PURPLE,"Button",BS_OWNERDRAW | WS_TABSTOP,118,56,51,30
+    CONTROL         "Ružová",IDC_TAB_COLOR_PINK,"Button",BS_OWNERDRAW | WS_TABSTOP,173,56,51,30
+    CONTROL         "Predvolená",IDC_TAB_COLOR_DEFAULT,"Button",BS_OWNERDRAW | WS_TABSTOP,8,90,106,30
+    PUSHBUTTON      "Zrušiť",IDCANCEL,174,106,48,14,WS_GROUP
+END
+
+
 IDD_CFGPAGE_REGIONAL DIALOGEX 65, 18, 299, 231
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CAPTION
 CAPTION "Jazyk"
@@ -1205,7 +1225,8 @@ BEGIN
     LTEXT           "Vyberte príkazový shell pre jednotlivé klávesové skratky.",IDC_STATIC_1,2,4,264,8
     LTEXT           "Kompletný zoznam klávesových skratiek je k dispozícii v",IDC_STATIC_2,2,17,196,8
     LTEXT           "nápovede",IDC_KEYBOARD_SHORTCUTS,198,17,34,8,WS_TABSTOP
-    LTEXT           "Môžete definovať klávesové skratky pre príkazy pluginov:\r  1. Z ponuky Pluginy vyberte Správca pluginov...\r  2. Vyberte požadovaný plugin\r  3. Kliknite na tlačidlo Klávesnica",IDC_STATIC_3,2,31,282,32
+    PUSHBUTTON      "Skratky &príkazov...",IDC_ACTION_KEYBOARD,2,33,200,14
+    LTEXT           "Vyberte príkaz a priradenie. Zaznamenajte jednu skratku a vyberte Pridať alebo Nahradiť. Výmena zmení len vybrané priradenia.",IDC_STATIC_3,2,51,282,24
     GROUPBOX        "Príkazový shell",IDC_SHELL_GROUP,2,76,295,149
     LTEXT           "Pred&volený shell:",IDC_SHELL_DEFAULT_LABEL,10,91,103,8
     COMBOBOX        IDC_SHELL_DEFAULT,116,88,171,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -1384,7 +1405,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPT
 CAPTION "Zoznam ignorovaných adresárov"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "&Adresáre, ktoré budú preskočené počas hľadania:",IDC_FFI_NAMESLABEL,6,11,113,8
+    LTEXT           "&Adresáre, ktoré budú preskočené počas hľadania:",IDC_FFI_NAMESLABEL,6,11,302,8
     LISTBOX         IDC_FFI_NAMES,6,21,302,112,LBS_OWNERDRAWFIXED | LBS_DISABLENOSCROLL | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Na určenie cesty v koreňovom adresári (UNC alebo miestny) vložte na začiatok jednu spätnú lomku.",IDC_STATIC_1,6,136,302,8
     LTEXT           "Kontrolované cesty budú počas hľadania preskočené.",IDC_STATIC_2,6,146,302,8
@@ -1399,7 +1420,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPT
 CAPTION "Správca nastavenia"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "&Názvy nastavení:",IDC_FFS_NAMESLABEL,7,11,60,8
+    LTEXT           "&Názvy nastavení:",IDC_FFS_NAMESLABEL,7,11,296,8
     LISTBOX         IDC_FFS_NAMES,7,21,296,92,LBS_OWNERDRAWFIXED | LBS_DISABLENOSCROLL | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Názov:",IDC_STATIC_1,7,116,41,8
     LTEXT           "",IDC_FFS_NAMED,49,116,255,8
@@ -1414,7 +1435,7 @@ BEGIN
     CONTROL         "N&ačítať toto nastavenie pri otvorení okna Vyhľadať súbory a adresáre",IDC_FFS_AUTOLOAD,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,175,282,12
     CONTROL         "",IDC_STATIC_6,"Static",SS_ETCHEDHORZ | WS_GROUP,6,191,299,1
-    PUSHBUTTON      "&Pridať aktuálne",IDC_FFS_ADD,7,197,50,14
+    PUSHBUTTON      "&Pridať aktuálne",IDC_FFS_ADD,7,197,126,14
     PUSHBUTTON      "OK",IDOK,141,197,50,14
     PUSHBUTTON      "Zrušiť",IDCANCEL,197,197,50,14
     PUSHBUTTON      "Nápoveda",IDHELP,253,197,50,14
@@ -1896,7 +1917,7 @@ BEGIN
     LTEXT           ".",IDC_STATIC_8,175,181,22,8
 END
 
-IDD_CFGPAGE_PANELS DIALOGEX 64, 22, 299, 270
+IDD_CFGPAGE_PANELS DIALOGEX 64, 22, 299, 230
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CAPTION
 CAPTION "Panely"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
@@ -1937,13 +1958,33 @@ BEGIN
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,10,202,171,12
     CONTROL         "Zaobchádzať s adresármi, ako by mali príp&ony (a zobraziť ich v stĺpci Prípona)",IDC_SORTDIRSBYEXT,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,10,214,285,12
-    LTEXT           "Karty",IDC_STATIC_10,1,232,20,8
-    CONTROL         "",IDC_STATIC_11,"Static",SS_ETCHEDHORZ | WS_GROUP,23,236,274,1
-    CONTROL         "O&tvárať nové karty na konci lišty kariet",IDC_TABSATEND,
-                    "Button",BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP,10,242,282,12
-    CONTROL         "Používať pre karty klávesy pro&gramu Total Commander (Ctrl+T, Ctrl+W)",IDC_TABKEYSTC,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,10,254,285,12
 END
+
+IDD_CFGPAGE_TABS DIALOGEX 64, 22, 299, 296
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CAPTION
+CAPTION "Karty"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT "Všeobecné",IDC_TABS_GENERAL,1,1,90,8
+    CONTROL "",IDC_TABS_GENERAL_LINE,"Static",SS_ETCHEDHORZ | WS_GROUP,94,5,203,1
+    CONTROL "O&tvárať nové karty na konci lišty kariet",IDC_TABSATEND,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_GROUP | WS_TABSTOP,10,12,282,22
+    LTEXT "Strom priečinkov",IDC_TREE_GROUP,1,40,96,8
+    CONTROL "",IDC_TREE_LINE,"Static",SS_ETCHEDHORZ | WS_GROUP,100,44,197,1
+    CONTROL "V strome vybrať novovytvorený priečinok",IDC_TREE_SELECTNEW,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_GROUP | WS_TABSTOP,10,52,282,22
+    CONTROL "Zobrazovať priečinky na kartách súborov prepojených so stromom (&F)",IDC_TREE_REVEAL_ACTIVATE,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,10,76,282,22
+    LTEXT "Prepínanie kariet nemení druhú stranu.",IDC_TREE_REVEAL_SELECT,10,100,282,22
+    LTEXT "Počas písania prepojené Súbory prejdú:",IDC_TREE_SEARCH_LABEL,10,123,282,10
+    COMBOBOX IDC_TREE_SEARCH_FOLLOW,10,136,282,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Návrhy cieľa",IDC_DESTINATION_GROUP,1,168,180,8
+    CONTROL "",IDC_DESTINATION_LINE,"Static",SS_ETCHEDHORZ | WS_GROUP,184,172,113,1
+    LTEXT "Ak &oproti nie je viditeľný použiteľný cieľ:",IDC_DESTINATION_LABEL,10,181,282,18
+    COMBOBOX IDC_DESTINATION_POLICY,10,202,282,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "",IDC_DESTINATION_NOTE,10,222,282,30
+    LTEXT "Cieľový priečinok: (&D)",IDC_FIXED_DESTINATION_LABEL,10,256,232,10
+    EDITTEXT IDE_FIXED_DESTINATION,10,268,232,14,ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON "P&rehľadávať...",IDB_FIXED_DESTINATION,247,268,45,14
+END
+
 
 IDD_CANNOTSETATTRSINFO DIALOGEX 15, 33, 353, 89
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
@@ -3038,6 +3079,7 @@ STRINGTABLE
  IDS_TBTT_SORTBYEXT,           "Zoradiť podľa prípony\tCtrl+F4"
  IDS_TBTT_SORTBYSIZE,          "Zoradiť podľa veľkosti\tCtrl+F6"
  IDS_TBTT_SORTBYDATE,          "Zoradiť podľa dátumu\tCtrl+F5"
+ IDS_TBTT_SORTBYATTR "Zoradiť podľa atribútov"
  IDS_TBTT_PARENTDIR,           "Hore\tBackspace"
  IDS_TBTT_ROOTDIR,             "Koreňový adresár\tShift+Backspace"
  IDS_TBTT_FILTER,              "Filter\tCtrl+F12"
@@ -4286,6 +4328,7 @@ BEGIN
  IDS_TAB_LIMIT, "Panel môže mať najviac %d kariet."
  IDS_MENU_TAB_RENAME, "Pre&menovať kartu..."
  IDS_MENU_TAB_LOCK, "Zam&knúť kartu"
+ IDS_MENU_TAB_COLOR, "&Farba karty..."
  IDS_MENU_TAB_MOVELEFT, "Presunúť kartu doľ&ava"
  IDS_MENU_TAB_MOVERIGHT, "Presunúť kartu dop&rava"
  IDS_TAB_RENAME_TITLE, "Premenovať kartu"
@@ -4321,6 +4364,278 @@ BEGIN
     IDS_UM_FOLDERMASK_CUE "Fotky;src  (prázdne = ľubovoľný priečinok)"
     IDS_UM_SHOWWHEN_FILE_HINT "keď %s"
     IDS_UM_SHOWWHEN_FOLDER_HINT "v priečinku %s"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_MINIMIZE "Minimalizovať okno"
+    IDS_ACTION_BUSY "Najprv dokončite alebo zrušte aktuálnu akciu."
+    IDS_ACTION_UNAVAILABLE "Tento príkaz nie je dostupný pre aktuálny výber alebo umiestnenie."
+    IDS_ACTION_STALE "Pôvodný panel alebo karta sa zmenili. Otvorte paletu príkazov znova."
+    IDS_ACTION_STALE_MENU "Súbory sa zmenili, kým bola ponuka otvorená. Vyberte príkaz znova."
+    IDS_ACTION_LOAD_ERROR "Nastavenia klávesnice sa nepodarilo načítať. Uložené nastavenia sa zachovali. Skontrolujte ich v Konfigurácii na stránke Klávesnica."
+    IDS_FIND_PRESETS_CHANGED "Uložené nastavenia hľadania sa zmenili v inom okne. Vaše zmeny neboli použité."
+    IDS_ACTION_PALETTE "Paleta príkazov"
+    IDS_ACTION_SEARCH "&Hľadať príkazy:"
+    IDS_ACTION_AVAILABLE_ONLY "Iba &dostupné"
+    IDS_ACTION_RUN "&Spustiť"
+    IDS_ACTION_CANCEL "Zrušiť"
+    IDS_ACTION_COMMAND "Príkaz"
+    IDS_ACTION_SHORTCUT "Klávesová skratka"
+    IDS_ACTION_PROVIDER "Poskytovateľ"
+    IDS_ACTION_DETAIL_FORMAT "%s: %s"
+    IDS_ACTION_NO_RESULTS "Žiadne zodpovedajúce príkazy."
+    IDS_ACTION_PALETTE_HINT "Píšte pre hľadanie. Šípkami nahor/nadol vyberte príkaz, Enter ho spustí, Esc zavrie paletu."
+    IDS_ACTION_INVERT_ALL "Obrátiť výber (vrátane priečinkov)"
+    IDS_KEY_TITLE "Klávesové skratky"
+    IDS_KEY_EDIT "Upraviť sk&ratku..."
+    IDS_KEY_ADD "&Pridať"
+    IDS_KEY_REPLACE "&Nahradiť"
+    IDS_KEY_REMOVE "&Odstrániť"
+    IDS_KEY_RESET "O&bnoviť"
+    IDS_KEY_RECORD "Zaznamenať &kláves"
+    IDS_KEY_SWAP "&Vymeniť vybranú skratku"
+    IDS_KEY_APPLY "Použ&iť"
+    IDS_KEY_SAVE "&Uložiť"
+    IDS_KEY_BINDINGS "Priradenia"
+    IDS_KEY_CONTEXT "Kontext"
+    IDS_KEY_PRESS "Stlačte jednu skratku. Escape zruší záznam."
+    IDS_KEY_DRAFT "Zmeny návrhu sa použijú až po stlačení tlačidla Použiť alebo Uložiť."
+    IDS_KEY_APPLIED "Zmeny boli použité. Zrušiť ich zachová."
+    IDS_KEY_CONFLICT "Táto skratka je priradená k:"
+    IDS_KEY_MULTI "Koliduje viac priradení. Odstráňte ich jednotlivo alebo vyberte inú skratku."
+    IDS_KEY_RESERVED "Táto skratka je v tomto kontexte vyhradená pre navigáciu, úpravy, shell alebo nástroj."
+    IDS_KEY_SAVE_FAILED "Nastavenia sa nepodarilo uložiť. Váš návrh bol zachovaný."
+    IDS_KEY_CHANGED "Zoznam príkazov alebo použité nastavenia sa zmenili. Návrh bol zachovaný; pred použitím znovu otvorte editor."
+    IDS_KEY_INVALID "Zmenu nemožno priradiť. Vyriešte kolízie alebo vyberte inú skratku."
+    IDS_KEY_HINT "Vyberte príkaz a priradenie. Zaznamenajte jednu skratku a vyberte Pridať alebo Nahradiť. Výmena zmení len vybrané priradenia."
+    IDS_KEY_CONTEXT_MAIN "Hlavné okno"
+    IDS_KEY_CONTEXT_PANEL "Hlavné panely"
+    IDS_KEY_CONTEXT_TEXT "Textové polia hlavného okna"
+    IDS_KEY_CONTEXT_COMMANDLINE "Príkazový riadok"
+    IDS_KEY_CONTEXT_FIND "Hľadanie"
+    IDS_KEY_CONTEXT_RESULTS "Výsledky hľadania"
+    IDS_KEY_CONTEXT_VIEWER "Interný prehliadač"
+    IDS_KEY_CONTEXT_PLUGIN "Okno modulu"
+    IDS_KEY_OPEN "Skratky &príkazov..."
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_VIEWER_0 "Otvoriť..."
+    IDS_ACTION_VIEWER_1 "Aktualizovať"
+    IDS_ACTION_VIEWER_2 "Predchádzajúci súbor"
+    IDS_ACTION_VIEWER_3 "Ďalší súbor"
+    IDS_ACTION_VIEWER_4 "Predchádzajúci vybraný súbor"
+    IDS_ACTION_VIEWER_5 "Ďalší vybraný súbor"
+    IDS_ACTION_VIEWER_6 "Prvý súbor"
+    IDS_ACTION_VIEWER_7 "Posledný súbor"
+    IDS_ACTION_VIEWER_8 "Koniec"
+    IDS_ACTION_VIEWER_9 "Kopírovať"
+    IDS_ACTION_VIEWER_10 "Kopírovať do súboru..."
+    IDS_ACTION_VIEWER_11 "Vybrať všetko"
+    IDS_ACTION_VIEWER_12 "Nájsť..."
+    IDS_ACTION_VIEWER_13 "Nájsť ďalší"
+    IDS_ACTION_VIEWER_14 "Nájsť predchádzajúci"
+    IDS_ACTION_VIEWER_15 "Voliť režim zobrazenia automaticky"
+    IDS_ACTION_VIEWER_16 "Šestnástkovo"
+    IDS_ACTION_VIEWER_17 "Textovo"
+    IDS_ACTION_VIEWER_18 "Nastaviť aktuálny režim zobrazenia ako predvolený"
+    IDS_ACTION_VIEWER_19 "Celá obrazovka"
+    IDS_ACTION_VIEWER_20 "Prejsť na pozíciu..."
+    IDS_ACTION_VIEWER_21 "Zalamovať"
+    IDS_ACTION_VIEWER_22 "Konfigurácia..."
+    IDS_ACTION_VIEWER_23 "Automaticky kopírovať výber do schránky"
+    IDS_ACTION_VIEWER_24 "Obsah pomocníka prehliadača"
+    IDS_ACTION_VIEWER_25 "Pomocník ku klávesovým skratkám"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_VIEWER_FIND_RUN "Spustiť hľadanie"
+    IDS_ACTION_VIEWER_FIND_FORWARD "Smer hľadania: Vpred"
+    IDS_ACTION_VIEWER_FIND_BACKWARD "Smer hľadania: Späť"
+    IDS_ACTION_VIEWER_FIND_WORDS "Hľadanie: Iba celé slová"
+    IDS_ACTION_VIEWER_FIND_CASE "Hľadanie: Rozlišovať veľkosť písmen"
+    IDS_ACTION_VIEWER_FIND_REGEX "Hľadanie: Regulárny výraz"
+    IDS_ACTION_VIEWER_FIND_HEX "Hľadanie: Šestnástkový vstup"
+    IDS_ACTION_VIEWER_OFFSET_RUN "Prejsť na zadanú pozíciu"
+    IDS_ACTION_VIEWER_OFFSET_HEX "Pozícia: Šestnástkový vstup"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_VIEWER_FIND_HELP "Nájsť: Nápoveda"
+    IDS_ACTION_VIEWER_OFFSET_HELP "Prejsť na pozíciu: Nápoveda"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_FIND_ADVANCED "Spresn&iť..."
+    IDS_ACTION_FIND_PATTERNS "Re&gulárny výraz..."
+    IDS_ACTION_FIND_CRITERIA "Spresniť možnosti"
+    IDS_ACTION_FIND_CRITERIA_RESET "Obno&viť"
+    IDS_ACTION_FIND_SETTINGS "Správca nastavenia"
+    IDS_ACTION_FIND_ADD_CURRENT "&Pridať aktuálne"
+    IDS_ACTION_FIND_IGNORE_LIST "Zoznam ignorovaných adresárov"
+    IDS_ACTION_FIND_IGNORE_RESET "&Pôvodné..."
+    IDS_ACTION_FIND_LOG "Protokol hľadania"
+    IDS_ACTION_FIND_LOG_FOCUS "&Ukázať"
+    IDS_ACTION_FIND_LOG_IGNORE "&Ignorovať..."
+    IDS_ACTION_FIND_DUPLICATES "Vyhľadať duplicitné súbory"
+    IDS_ACTION_FIND_HELP "Nápoveda"
+    IDS_ACTION_FIND_LIST_NEW "Nový"
+    IDS_ACTION_FIND_LIST_RENAME "Premenovať"
+    IDS_ACTION_FIND_LIST_DELETE "Odstrániť"
+    IDS_ACTION_FIND_LIST_UP "Presunúť nahor"
+    IDS_ACTION_FIND_LIST_DOWN "Presunúť nadol"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_FIND_SETTINGS_NAMES "&Názvy nastavení:"
+    IDS_ACTION_FIND_IGNORE_NAMES "&Adresáre, ktoré budú preskočené počas hľadania:"
+    IDS_ACTION_FIND_IGNORE_CHANGED "Zoznam ignorovaných adresárov sa zmenil v inom okne. Vaše úpravy neboli použité."
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TREE_TOGGLE "Strom &priečinkov\tCtrl+Shift+E"
+    IDS_TREE_FILES "Súbory"
+    IDS_TREE_RETRY "&Znova"
+    IDS_TREE_LOADING "Načítava sa %s..."
+    IDS_TREE_UNAVAILABLE "Toto umiestnenie nie je dostupné v miestnom strome priečinkov."
+    IDS_TREE_LOWMEM "Nedostatok pamäte. Skúste zoznam priečinka načítať znova."
+    IDS_TREE_SHOWOWNER "Zobraziť priradený strom"
+    IDS_TREE_SHOWFILES "Zobraziť priradený panel súborov"
+    IDS_TREE_MENU "Ponuka karty"
+    IDS_TREE_STOP "&Zastaviť načítanie"
+    IDS_TREE_OWNED "Táto karta súborov patrí k svojmu stromu. Zatvorte alebo zmeňte priradený strom."
+    IDS_TREE_ROOTOP "Táto operácia vyžaduje priečinok. Koreň jednotky nemožno použiť."
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TREE_STOPPED "Načítanie zastavené."
+END
+
+
+// BEGIN TABS POLICY STRINGS
+STRINGTABLE
+BEGIN
+    IDS_DESTINATION_RECENT "Posledná bežná karta na opačnej strane (predvolené)"
+    IDS_DESTINATION_ASK "Vždy vybrať cieľ"
+    IDS_DESTINATION_NEAREST "Najbližšia bežná karta (najprv vľavo)"
+    IDS_DESTINATION_SUCCESS "Posledný úspešný cieľ"
+    IDS_DESTINATION_FIXED "Pevný cieľový priečinok"
+    IDS_DESTINATION_NOTE_RECENT "Použiť naposledy navštívenú bežnú kartu oproti. Viditeľná bežná karta má prednosť."
+    IDS_DESTINATION_NOTE_ASK "Vyberte cieľ výslovne, ak oproti nie je viditeľný použiteľný cieľ."
+    IDS_DESTINATION_NOTE_NEAREST "Hľadať vľavo od protiľahlej aktívnej karty, potom vpravo, bez prechodu cez okraj."
+    IDS_DESTINATION_NOTE_SUCCESS "Použiť posledný úplne úspešný cieľ oproti pre túto skupinu operácií. Kopírovanie a presun zdieľajú históriu."
+    IDS_DESTINATION_NOTE_FIXED "Použiť tento priečinok pre obe zdrojové strany. Viditeľná bežná karta má prednosť."
+    IDS_DESTINATION_INVALID "Vyberte absolútny priečinok jednotky alebo siete ako pevný cieľ."
+END
+// END TABS POLICY STRINGS
+
+// Navigation synchronization
+STRINGTABLE
+BEGIN
+    IDS_SYNC_MENU "Synchronizovať s"
+    IDS_SYNC_STOP "Zastaviť synchronizáciu"
+    IDS_SYNC_SHOW "Zobraziť synchronizovanú kartu"
+    IDS_SYNC_SHOWFOLDERS "Zobraziť priečinky"
+    IDS_SYNC_READY "Synchronizované s %ls"
+    IDS_SYNC_FOLLOWING "Prechod na %ls"
+    IDS_SYNC_PAUSED "Synchronizácia pozastavená: %ls"
+    IDS_SYNC_UNAVAILABLE "Nedostupné: %ls"
+    IDS_SYNC_MARKER "Značka synchronizácie"
+    IDS_SYNC_RETRY "Skúsiť synchronizáciu znova"
+    IDS_SYNC_CONFIG_FOLDERS "Zobrazovať priečinky na kartách súborov vytvorených so stromom"
+    IDS_SYNC_CONFIG_NOTE "Prepínanie kariet nemení druhú stranu."
+    IDS_SYNC_MARKER_NUMBER "Značka %u"
+END
+
+// Synchronization choices and explanations
+STRINGTABLE
+BEGIN
+    IDS_SYNC_AUTOMATIC "Automaticky"
+    IDS_SYNC_REASON_LOCAL "Strom priečinkov podporuje iba miestne priečinky."
+    IDS_SYNC_REASON_INTERACTION "Aktivujte túto kartu a skúste to znova; poskytovateľ môže zobraziť dialóg."
+    IDS_SYNC_REASON_UNAVAILABLE "Požadovaný priečinok teraz nie je dostupný."
+    IDS_SYNC_REASON_REJECTED "Požadované umiestnenie sa nepodarilo presne otvoriť."
+    IDS_SYNC_ALIGN_NOTE "Táto karta prejde do priečinka vybratej karty."
+    IDS_SYNC_REPLACE_NOTE "Nahradí existujúce prepojenia synchronizácie."
+    IDS_SYNC_REASON_TREES "Dva stromy priečinkov nemožno synchronizovať."
+END
+
+// Folder tree sorting
+STRINGTABLE
+BEGIN
+    IDS_TREE_SORT_MODIFIED "Zmenené"
+    IDS_TREE_SORT_DATE "Dátum zmeny"
+    IDS_TREE_SORT_AZ "A až Z"
+    IDS_TREE_SORT_ZA "Z až A"
+    IDS_TREE_SORT_OLDEST "Najstaršie prvé"
+    IDS_TREE_SORT_NEWEST "Najnovšie prvé"
+    IDS_TREE_SORT_SIZE "Veľkosť (v strome nedostupná)"
+    IDS_TREE_SORT_HINT "Zoradenie priečinkov: %ls, %ls"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TREE_SEARCH_FINISH "Ukončiť písanie"
+    IDS_TREE_SEARCH_PREVIOUS "Predchádzajúca zodpovedajúca položka"
+    IDS_TREE_SEARCH_NEXT "Nasledujúca zodpovedajúca položka"
+    IDS_TREE_SEARCH_FIRST "Prvá zodpovedajúca položka"
+    IDS_TREE_SEARCH_LAST "Posledná zodpovedajúca položka"
+    IDS_TREE_SEARCH_PAGEUP "Predchádzajúca strana zhôd"
+    IDS_TREE_SEARCH_PAGEDOWN "Nasledujúca strana zhôd"
+    IDS_TREE_SEARCH_ERASE "Vymazať posledný znak hľadania"
+    IDS_TREE_SEARCH_LEFT "Skrátiť zodpovedajúci názov"
+    IDS_TREE_SEARCH_COMPLETE "Doplniť ďalší znak názvu"
+    IDS_TREE_ACTION_EXPAND "Rozbaliť priečinok alebo vybrať prvý podpriečinok"
+    IDS_TREE_ACTION_COLLAPSE "Zbaliť priečinok alebo vybrať nadradený"
+    IDS_TREE_TYPING_STATUS "Písanie: %s"
+    IDS_TREE_TYPING_EXIT "Po ukončení písania"
+    IDS_TREE_TYPING_LIVE "Pri zmene zodpovedajúceho priečinka"
+    IDS_TREE_TYPING_FOLLOW "Počas písania prepojené Súbory prejdú:"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_SYNC_FAILED_TITLE "%s — nedostupné"
+    IDS_SYNC_FAILED_HEADING "Nedá sa otvoriť %s"
+    IDS_SYNC_RETURN_FOLDER "Späť do %s"
+    IDS_SYNC_RETURN "Späť do predchádzajúceho priečinka"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_COMPARE_REQUIRES_FILES "Vyžaduje dva panely súborov"
+    IDS_FOLDER_CONTEXT_MENU "Kontextová ponuka priečinka"
+    IDS_FOLDER_AS_OTHER "Prejsť do priečinka druhého panela"
+    IDS_FOLDER_DOCUMENTS "Prejsť do Dokumentov"
+    IDS_FOLDER_NETWORK "Prejsť do Siete"
+    IDS_FOLDER_HOTPATH_GO "Prejsť na adresárovú skratku"
+    IDS_FOLDER_HOTPATH_OTHER "Prejsť na adresárovú skratku v druhom paneli"
+    IDS_FOLDER_HOTPATH_SET "Priradiť aktuálny priečinok adresárovej skratke"
+    IDS_FOLDER_HOTPATH_FREE "Priradiť aktuálny priečinok prvej voľnej adresárovej skratke"
+    IDS_FOLDER_DRIVE "Prejsť na jednotku"
+    IDS_FOLDER_INSERT_NAME "Vložiť názov zameranej položky do príkazového riadka"
+    IDS_FOLDER_INSERT_SHORT_NAME "Vložiť krátky názov zameranej položky do príkazového riadka"
+    IDS_FOLDER_INSERT_LEFT "Vložiť cestu ľavého panela do príkazového riadka"
+    IDS_FOLDER_INSERT_RIGHT "Vložiť cestu pravého panela do príkazového riadka"
+    IDS_FOLDER_INSERT_PATH "Vložiť cestu aktívneho panela do príkazového riadka"
+    IDS_FOLDER_INSERT_LEFT_SHORT "Vložiť krátku cestu ľavého panela do príkazového riadka"
+    IDS_FOLDER_INSERT_RIGHT_SHORT "Vložiť krátku cestu pravého panela do príkazového riadka"
+    IDS_FOLDER_INSERT_PATH_SHORT "Vložiť krátku cestu aktívneho panela do príkazového riadka"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_FOLDER_BROWSING "Prehliadanie"
+    IDS_FOLDER_TYPING "Písanie"
+    IDS_FOLDER_ENTER "Vstúpiť do priečinka alebo archívu"
 END
 
 STRINGTABLE

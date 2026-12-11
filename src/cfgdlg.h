@@ -9,6 +9,7 @@
 #include "common/Win32LongPathSetting.h"
 #include "common/ShellProfileSettings.h"
 #include "common/artwork/IdentityStyle.h"
+#include "common/find/FindDisplayOptions.h"
 #include <functional>
 #include <utility>
 
@@ -191,12 +192,11 @@ struct CConfiguration
 {
     // ConfigVersion - version number of the loaded configuration (see comment in main_window_config_persistence.cpp)
     DWORD ConfigVersion;
+    sally::find::FindDisplayOptions FindDisplay;
 
     int IncludeDirs,            // select/deselect (*, +, -) directories as well
         AutoSave,               // save on exit
         CloseShell,             // close the shell after launching the command line
-        ShowGrepErrors,         // should the Find Files dialog show error messages?
-        FindFullRowSelect,      // enable full row select in the Find dialog
         FindFileTypeMode,       // last-used Type filter (All/Files/Folders) in the Find dialog
         MinBeepWhenDone,        // beep when processing ends in an inactive window
         ClearReadOnly,          // remove the read-only flag during CD-ROM operations
@@ -309,6 +309,11 @@ struct CConfiguration
     int ShowPanelCaption; // should the panel caption be shown in color in the directory line?
     int ShowPanelZoom;    // should the Zoom button be shown in the directory line?
     int ShowTabBar;       // always show each panel's tab strip (otherwise only with two or more tabs)
+    int TreeSelectNewFolder; // tree-only F7 preference; defaults on
+    int TreeFilesShowFolders;
+    int TreeTypingFollow; // 0: on exit (default), 1: delayed live follow
+    int DestinationPolicy;
+    std::wstring FixedDestinationFolder;
     int TabsOpenAtEnd;    // new tabs go after the last tab (otherwise right after the active one)
     int TabKeysTotalCommander; // Ctrl+T and Ctrl+W open and close tabs
 
@@ -1205,6 +1210,17 @@ protected:
     virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
 };
 
+class CCfgPageTabs : public CCommonPropSheetPage
+{
+public:
+    CCfgPageTabs();
+    virtual void Transfer(CTransferInfo& ti);
+    virtual void Validate(CTransferInfo& ti);
+    void EnableControls();
+protected:
+    virtual INT_PTR DialogProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
+};
+
 //
 // ****************************************************************************
 
@@ -1256,6 +1272,7 @@ public:
     CCfgPageHistory PageHistory;
     CCfgPageChangeDrive PageChangeDrive;
     CCfgPagePanels PagePanels;
+    CCfgPageTabs PageTabs;
     CCfgPageKeyboard PageKeyboard;
     CCfgPageSecurity PageSecurity;
 

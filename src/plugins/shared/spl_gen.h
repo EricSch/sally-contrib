@@ -1490,7 +1490,7 @@ public:
     // "C:\aa\","C:\Aa"->TRUE
     // "\\server\share","\\server\share\aaa"->TRUE
     // Works for normal and UNC paths.
-    virtual BOOL WINAPI PathIsPrefix(const wchar_t* prefix, const wchar_t* path) = 0; // wide
+    virtual BOOL WINAPI IsPathPrefix(const wchar_t* prefix, const wchar_t* path) = 0; // wide
 
     // compares two normal (c:\path) and UNC (\\server\share\path) paths, ignores case,
     // also ignores one backslash at beginning and end of paths, returns TRUE if paths are same
@@ -4567,7 +4567,9 @@ inline BOOL SPLSafeGetOpenFileNamesOwned(
         return FALSE;
     const std::wstring first(begin, firstEnd);
     const wchar_t* next = firstEnd + 1;
-    if (next == end || *next == L'\0')
+    // A single-selection dialog only promises one terminating NUL. Bytes
+    // after it may still contain the longer initial filename.
+    if (!(ofn->Flags & OFN_ALLOWMULTISELECT) || next == end || *next == L'\0')
         staged.push_back(first);
     else
     {

@@ -22,9 +22,12 @@
 #include "dialogs.h"
 #include "darkmode.h"
 #include "mainwnd.h"
+#include "command_actions_native.h"
 #include "plugins.h"
 #include "filesbox.h"
 #include "fileswnd.h"
+#include "foldertree.h"
+#include "plugin_panel_subject.h"
 #include "stswnd.h"
 #include "editwnd.h"
 #include "zip.h"
@@ -621,7 +624,9 @@ int CSalamanderGeneral::DialogError(HWND parent, DWORD flags, const wchar_t* fil
     // now, so nothing narrows on the way in and nothing is widened back. NOTE the
     // asymmetry that survives on purpose - a NULL 'title' still means "use the
     // standard Error caption", so it is passed through untouched.
-    return ::DialogError(parent, flags, fileName, error, title);
+    const auto result = ::DialogError(parent, flags, fileName, error, title);
+    if (result == DIALOG_SKIP || result == DIALOG_SKIPALL) sally::operations::OutcomeScope::Omitted();
+    return result;
 }
 
 int DialogOverwrite(HWND parent, DWORD flags, const wchar_t* fileName1, const wchar_t* fileData1,
@@ -681,7 +686,9 @@ int DialogOverwrite(HWND parent, DWORD flags, const wchar_t* fileName1, const wc
 int CSalamanderGeneral::DialogOverwrite(HWND parent, DWORD flags, const wchar_t* fileName1, const wchar_t* fileData1,
                                         const wchar_t* fileName2, const wchar_t* fileData2)
 {
-    return ::DialogOverwrite(parent, flags, fileName1, fileData1, fileName2, fileData2);
+    const auto result = ::DialogOverwrite(parent, flags, fileName1, fileData1, fileName2, fileData2);
+    if (result == DIALOG_SKIP || result == DIALOG_SKIPALL) sally::operations::OutcomeScope::Omitted();
+    return result;
 }
 
 int DialogQuestion(HWND parent, DWORD flags, const wchar_t* fileName,
@@ -756,7 +763,9 @@ int CSalamanderGeneral::DialogQuestion(HWND parent, DWORD flags, const wchar_t* 
     // The task-12 AnsiToWide pair that stood here is GONE, not moved:
     // the ABI itself is wide now, so nothing narrows on the way in and nothing
     // has to be widened back.
-    return ::DialogQuestion(parent, flags, fileName, question, title);
+    const auto result = ::DialogQuestion(parent, flags, fileName, question, title);
+    if (result == DIALOG_SKIP || result == DIALOG_SKIPALL) sally::operations::OutcomeScope::Omitted();
+    return result;
 }
 
 HWND CSalamanderGeneral::GetMainWindowHWND()
@@ -1064,6 +1073,7 @@ int CSalamanderGeneral::RegSetStrCmpEx(const wchar_t* s1, int l1, const wchar_t*
 CFilesWindow*
 CSalamanderGeneral::GetPanel(int panel)
 {
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner)) return scope->Resolve(panel);
     return MainWindow->GetPanel(panel);
 }
 
@@ -1084,6 +1094,17 @@ BOOL CSalamanderGeneral::GetPanelPath(int panel, CSalamanderStringBuffer* pathBu
         return FALSE;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (p && MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p))
+    {
+        if (pathBuffer) sally::plugin_abi::WriteStringBuffer(*pathBuffer, std::wstring{});
+        SetLastError(ERROR_NOT_READY);
+        return FALSE;
+    }
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner); scope && scope->Projects(p) && scope->Current())
+    {
+        if (type) *type = PATH_TYPE_WINDOWS;
+        return !pathBuffer || sally::plugin_abi::WriteStringBuffer(*pathBuffer, scope->Subject->Selection.SourcePathW);
+    }
     if (p != NULL)
     {
         std::wstring path;
@@ -1169,6 +1190,8 @@ BOOL CSalamanderGeneral::GetLastWindowsPanelPath(
         return FALSE;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner); scope && scope->Projects(p) && scope->Current())
+        return !pathBuffer || sally::plugin_abi::WriteStringBuffer(*pathBuffer, scope->Subject->Selection.SourcePathW);
     if (p != NULL && pathBuffer != NULL)
     {
         return sally::plugin_abi::WriteStringBuffer(*pathBuffer,
@@ -1227,6 +1250,11 @@ CSalamanderGeneral::GetPanelFocusedItem(int panel, BOOL* isDir)
         return NULL;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner); scope && scope->Projects(p) && scope->Current())
+    {
+        return scope->Item(0, isDir);
+    }
+    if (p && (p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree || (MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)))) { if (isDir) *isDir = FALSE; return NULL; }
     if (p != NULL)
     {
         int caret = p->GetCaretIndex();
@@ -1250,6 +1278,13 @@ CSalamanderGeneral::GetPanelItem(int panel, int* index, BOOL* isDir)
         return NULL;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner); scope && scope->Projects(p) && scope->Current())
+    {
+        auto* item = index ? scope->Item(*index, isDir) : nullptr;
+        if (index) *index = item ? *index + 1 : -1;
+        return item;
+    }
+    if (p && (p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree || (MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)))) { if (index) *index = -1; if (isDir) *isDir = FALSE; return NULL; }
     if (p != NULL && index != NULL)
     {
         int i = *index;
@@ -1280,6 +1315,16 @@ BOOL CSalamanderGeneral::GetPanelSelection(int panel, int* selectedFiles, int* s
         return FALSE;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner); scope && scope->Projects(p) && scope->Current())
+    {
+        int dirs = 0, files = 0;
+        for (int i = 0; i < scope->Metadata.Count(); ++i)
+            if (scope->Metadata.At(i).Selected) (i < scope->Metadata.DirCount() ? dirs : files)++;
+        if (selectedFiles) *selectedFiles = files;
+        if (selectedDirs) *selectedDirs = dirs;
+        return scope->Metadata.Count() != 0;
+    }
+    if (p && (p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree || (MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)))) { if (selectedFiles) *selectedFiles = 0; if (selectedDirs) *selectedDirs = 0; return FALSE; }
     if (p != NULL)
     {
         int count = p->GetSelCount();
@@ -1321,6 +1366,19 @@ CSalamanderGeneral::GetPanelSelectedItem(int panel, int* index, BOOL* isDir)
         return NULL;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner); scope && scope->Projects(p) && scope->Current())
+    {
+        if (!index) return nullptr;
+        while (*index >= 0 && *index < scope->Metadata.Count())
+        {
+            auto* item = scope->Item((*index)++, isDir, true);
+            if (item) return item;
+        }
+        *index = -1;
+        if (isDir) *isDir = FALSE;
+        return nullptr;
+    }
+    if (p && (p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree || (MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)))) { if (index) *index = -1; if (isDir) *isDir = FALSE; return NULL; }
     if (p != NULL && index != NULL)
     {
         int i = *index;
@@ -1352,6 +1410,12 @@ void CSalamanderGeneral::SelectPanelItem(int panel, const CFileData* file, BOOL 
         return;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner); scope && scope->Projects(p) && scope->Current())
+    {
+        if (scope->Owns(file)) const_cast<CFileData*>(file)->Selected = select;
+        return;
+    }
+    if (p && (p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree || (MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)))) { return; }
     if (p != NULL)
     {
         int index = -1; // index of 'file' in the panel
@@ -1385,6 +1449,7 @@ void CSalamanderGeneral::RepaintChangedItems(int panel)
         return;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (p && (p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree || (MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)))) { return; }
     if (p != NULL)
     {
         p->RepaintListBox(DRAWFLAG_DIRTY_ONLY | DRAWFLAG_SKIP_VISTEST);
@@ -1401,6 +1466,12 @@ void CSalamanderGeneral::SelectAllPanelItems(int panel, BOOL select, BOOL repain
         return;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner); scope && scope->Projects(p) && scope->Current())
+    {
+        for (int i = 0; i < scope->Metadata.Count(); ++i) scope->Metadata.At(i).Selected = select;
+        return;
+    }
+    if (p && (p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree || (MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)))) { return; }
     if (p != NULL)
     {
         p->SetSel(select, -1, repaint); // change selection
@@ -1418,6 +1489,12 @@ void CSalamanderGeneral::SetPanelFocusedItem(int panel, const CFileData* file, B
         return;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner); scope && scope->Projects(p) && scope->Current())
+    {
+        // Tree has one logical focus; never compare these pointers with Files arrays.
+        return;
+    }
+    if (p && (p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree || (MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)))) { return; }
     if (p != NULL)
     {
         int index = -1; // index of 'file' in the panel
@@ -1469,6 +1546,8 @@ int CSalamanderGeneral::GetSourcePanel()
         TRACE_E("You can call CSalamanderGeneral::GetSourcePanel() only from main thread!");
         return PANEL_LEFT;
     }
+    if (auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner))
+        return scope->Source == MainWindow->LeftPanel ? PANEL_LEFT : PANEL_RIGHT;
     if (MainWindow->GetActivePanel() == MainWindow->LeftPanel)
         return PANEL_LEFT;
     else
@@ -1484,7 +1563,9 @@ void CSalamanderGeneral::ChangePanel()
         TRACE_E("You can call CSalamanderGeneral::ChangePanel() only from main thread!");
         return;
     }
+    const auto* before = MainWindow->GetActivePanel();
     MainWindow->ChangePanel();
+    if (MainWindow->GetActivePanel() != before) CPluginPanelSubjectScope::DetachOwner(ServiceOwner);
 }
 
 void CSalamanderGeneral::SkipOneActivateRefresh()
@@ -1564,7 +1645,7 @@ int CSalamanderGeneral::CommonPrefixLength(const wchar_t* path1, const wchar_t* 
 }
 
 // wide; builds on CommonPrefixLength.
-BOOL CSalamanderGeneral::PathIsPrefix(const wchar_t* prefix, const wchar_t* path)
+BOOL CSalamanderGeneral::IsPathPrefix(const wchar_t* prefix, const wchar_t* path)
 {
     return ::SalPathIsPrefix(prefix, path);
 }
@@ -2012,82 +2093,38 @@ BOOL CSalamanderGeneral::SetFlagLoadOnSalamanderStart(BOOL start)
     }
 }
 
+void CSalamanderGeneral::InitServiceOwner(CPluginData* owner)
+{
+    ServiceOwner = owner;
+    ServiceInstance = owner->ActionInstance;
+    ServiceLifetime = owner->ActionLifetime;
+    ServicePosts = Plugins.SharedServiceQueue();
+    ServiceTargets = MainWindow && MainWindow->LeftPanel && MainWindow->RightPanel ?
+        sally::commands::MainActions(*MainWindow).TargetService() : nullptr;
+}
+
+void CSalamanderGeneral::PostDeferredService(int command)
+{
+    if (MainThreadID == GetCurrentThreadId())
+    {
+        // Entry-point requests stay deferred while the owner is Connecting,
+        // including when its record has not yet joined the installed list.
+        if (ServiceOwner) ServiceOwner->QueueServiceRequest(command);
+    }
+    else
+        CPlugins::PostServiceRequest(ServicePosts, ServiceInstance, ServiceLifetime, command, false);
+}
+
 void CSalamanderGeneral::PostUnloadThisPlugin()
 {
     CALL_STACK_MESSAGE1("CSalamanderGeneral::PostUnloadThisPlugin()");
-    if (MainThreadID == GetCurrentThreadId())
-    { // because of calls from the entry point where Plugin is set to -1 (just to look up plugin data)
-        // before WM_USER_POSTCMDORUNLOADPLUGIN would arrive, Plugin would be reset (according to the entry point's return value)
-        CPluginData* data = Plugins.GetPluginData(Plugin);
-        if (data != NULL)
-        {
-            data->ShouldUnload = TRUE;
-            ExecCmdsOrUnloadMarkedPlugins = TRUE;
-        }
-        else
-        {
-            TRACE_E("Unexpected situation in CSalamanderGeneral::PostUnloadThisPlugin().");
-        }
-    }
-    else // outside the entry point the Plugin is certainly set...
-    {
-        if (MainWindow != NULL && MainWindow->HWindow != NULL)
-        {
-            // check for a call while the entry point is starting (Plugin is set to -1)
-            if ((INT_PTR)Plugin == -1)
-            {
-                TRACE_E("You can call CSalamanderGeneral::PostUnloadThisPlugin only from main "
-                        "thread when plugin entry-point is not finished yet!");
-            }
-            else
-            {
-                PostMessage(MainWindow->HWindow, WM_USER_POSTCMDORUNLOADPLUGIN, (WPARAM)Plugin, 0);
-            }
-        }
-        else
-        {
-            TRACE_E("Unexpected situation (2) in CSalamanderGeneral::PostUnloadThisPlugin().");
-        }
-    }
+    PostDeferredService(0);
 }
 
 void CSalamanderGeneral::PostPluginMenuChanged()
 {
     CALL_STACK_MESSAGE1("CSalamanderGeneral::PostPluginMenuChanged()");
-    if (MainThreadID == GetCurrentThreadId())
-    { // because of calls from the entry point where Plugin is set to -1 (just to look up plugin data)
-        // before WM_USER_POSTCMDORUNLOADPLUGIN would arrive, Plugin would be reset (according to the entry point's return value)
-        CPluginData* data = Plugins.GetPluginData(Plugin);
-        if (data != NULL)
-        {
-            data->ShouldRebuildMenu = TRUE;
-            ExecCmdsOrUnloadMarkedPlugins = TRUE;
-        }
-        else
-        {
-            TRACE_E("Unexpected situation in CSalamanderGeneral::PostPluginMenuChanged().");
-        }
-    }
-    else // outside the entry point the Plugin is certainly set...
-    {
-        if (MainWindow != NULL && MainWindow->HWindow != NULL)
-        {
-            // check for a call while the entry point is starting (Plugin is set to -1)
-            if ((INT_PTR)Plugin == -1)
-            {
-                TRACE_E("You can call CSalamanderGeneral::PostPluginMenuChanged only from main "
-                        "thread when plugin entry-point is not finished yet!");
-            }
-            else
-            {
-                PostMessage(MainWindow->HWindow, WM_USER_POSTCMDORUNLOADPLUGIN, (WPARAM)Plugin, 1);
-            }
-        }
-        else
-        {
-            TRACE_E("Unexpected situation (2) in CSalamanderGeneral::PostPluginMenuChanged().");
-        }
-    }
+    PostDeferredService(1);
 }
 
 void CSalamanderGeneral::PostMenuExtCommand(int id, BOOL waitForSalIdle)
@@ -2100,71 +2137,10 @@ void CSalamanderGeneral::PostMenuExtCommand(int id, BOOL waitForSalIdle)
             TRACE_E("CSalamanderGeneral::PostMenuExtCommand: id is invalid (" << id << " is not in range 0-999999).");
             return;
         }
-
-        if (MainThreadID == GetCurrentThreadId())
-        { // because of calls from the entry point where Plugin is set to -1 (just to look up plugin data)
-            // before WM_USER_POSTCMDORUNLOADPLUGIN would arrive, Plugin would be reset (according to the entry point's return value)
-            CPluginData* data = Plugins.GetPluginData(Plugin);
-            if (data != NULL)
-            {
-                data->Commands.Add(500 + id); // salCmd values are in the <0, 499> range; 500 is the first free number
-                ExecCmdsOrUnloadMarkedPlugins = TRUE;
-            }
-            else
-            {
-                TRACE_E("Unexpected situation in CSalamanderGeneral::PostMenuExtCommand().");
-            }
-        }
-        else // outside the entry point the Plugin is certainly set...
-        {
-            if (MainWindow != NULL && MainWindow->HWindow != NULL)
-            {
-                // check for a call while the entry point is starting (Plugin is set to -1)
-                if ((INT_PTR)Plugin == -1)
-                {
-                    TRACE_E("You can call CSalamanderGeneral::PostMenuExtCommand only from main "
-                            "thread when plugin entry-point is not finished yet!");
-                }
-                else
-                { // 0 - unload, 1 - rebuild menu, 2-501 salCmd, 502-1000501 menuCmd
-                    PostMessage(MainWindow->HWindow, WM_USER_POSTCMDORUNLOADPLUGIN, (WPARAM)Plugin, 502 + id);
-                }
-            }
-            else
-            {
-                TRACE_E("Unexpected situation (2) in CSalamanderGeneral::PostMenuExtCommand().");
-            }
-        }
+        PostDeferredService(502 + id);
     }
     else
-    {
-        if (MainThreadID == GetCurrentThreadId())
-        { // check for a call from the entry point (Plugin is set to -1)
-            if ((INT_PTR)Plugin == -1)
-            {
-                TRACE_E("You may not call CSalamanderGeneral::PostMenuExtCommand from entry-point!");
-                return;
-            }
-        }
-        else
-        {
-            // check for a call while the entry point is starting (Plugin is set to -1)
-            if ((INT_PTR)Plugin == -1)
-            {
-                TRACE_E("You may not call CSalamanderGeneral::PostMenuExtCommand when "
-                        "entry-point is not finished yet!");
-                return;
-            }
-        }
-        if (MainWindow != NULL && MainWindow->HWindow != NULL)
-        {
-            PostMessage(MainWindow->HWindow, WM_USER_POSTMENUEXTCMD, (WPARAM)Plugin, (LPARAM)id);
-        }
-        else
-        {
-            TRACE_E("Unexpected situation in CSalamanderGeneral::PostMenuExtCommand().");
-        }
-    }
+        CPlugins::PostServiceRequest(ServicePosts, ServiceInstance, ServiceLifetime, id, true);
 }
 
 BOOL CSalamanderGeneral::SalamanderIsNotBusy(DWORD* lastIdleTime)
@@ -2264,6 +2240,8 @@ BOOL CSalamanderGeneral::ChangePanelPath(int panel, const wchar_t* path, int* fa
     CFilesWindow* p = GetPanel(panel);
     if (p != NULL)
     {
+        CExternalPanelNavigation intent(*p);
+        if (!intent) { if (failReason) *failReason = CHPPFR_CANNOTCLOSEPATH; return FALSE; }
         return p->ChangeDir(path, suggestedTopIndex, suggestedFocusName, 3 /*change-dir*/,
                             failReason, convertFSPathToInternal);
     }
@@ -2290,6 +2268,8 @@ BOOL CSalamanderGeneral::ChangePanelPathToDisk(int panel, const wchar_t* path, i
     CFilesWindow* p = GetPanel(panel);
     if (p != NULL)
     {
+        CExternalPanelNavigation intent(*p);
+        if (!intent) { if (failReason) *failReason = CHPPFR_CANNOTCLOSEPATH; return FALSE; }
         return p->ChangePathToDisk(GetMsgBoxParent(), path, suggestedTopIndex, suggestedFocusName,
                                     NULL, TRUE, FALSE, FALSE, failReason);
     }
@@ -2321,6 +2301,8 @@ BOOL CSalamanderGeneral::ChangePanelPathToArchive(int panel, const wchar_t* arch
     CFilesWindow* p = GetPanel(panel);
     if (p != NULL)
     {
+        CExternalPanelNavigation intent(*p);
+        if (!intent) { if (failReason) *failReason = CHPPFR_CANNOTCLOSEPATH; return FALSE; }
         return p->ChangePathToArchive(archive, archivePath, suggestedTopIndex, suggestedFocusName,
                                        forceUpdate, NULL, TRUE, failReason);
     }
@@ -2347,6 +2329,8 @@ BOOL CSalamanderGeneral::ChangePanelPathToPluginFS(int panel, const wchar_t* fsN
     CFilesWindow* p = GetPanel(panel);
     if (p != NULL)
     {
+        CExternalPanelNavigation intent(*p);
+        if (!intent) { if (failReason) *failReason = CHPPFR_CANNOTCLOSEPATH; return FALSE; }
         return p->ChangePathToPluginFS(fsName, fsUserPart, suggestedTopIndex, suggestedFocusName,
                                         forceUpdate, 2 /*report all errors*/, NULL, TRUE, failReason,
                                         FALSE, FALSE, convertPathToInternal);
@@ -2372,6 +2356,8 @@ BOOL CSalamanderGeneral::ChangePanelPathToDetachedFS(int panel, CPluginFSInterfa
     CFilesWindow* p = GetPanel(panel);
     if (p != NULL)
     {
+        CExternalPanelNavigation intent(*p);
+        if (!intent) { if (failReason) *failReason = CHPPFR_CANNOTCLOSEPATH; return FALSE; }
         int fsIndex = -1;
         CDetachedFSList* list = MainWindow->DetachedFSList;
         int i;
@@ -2925,6 +2911,7 @@ int CSalamanderGeneral::GetPanelTopIndex(int panel)
         return 0;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (p && p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree) return 0;
     if (p != NULL)
         return p->ListBox->GetTopIndex();
     return 0; // error; should not happen...
@@ -2949,6 +2936,8 @@ void CSalamanderGeneral::GetPanelEnumFilesParams(int panel, int* enumFilesSource
     }
 
     CFilesWindow* p = GetPanel(panel);
+    if (p && p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree) return;
+    if (p && MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)) return;
     if (p != NULL && p->Is(ptDisk))
     {
         *enumFilesSourceUID = p->EnumFileNamesSourceUID;
@@ -3801,6 +3790,7 @@ void CSalamanderGeneral::CallPluginOperationFromDisk(int panel, SalPluginOperati
         return;
     }
     CFilesWindow* p = GetPanel(panel);
+    if (p && MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)) return;
     if (p != NULL)
     {
         if (!p->Is(ptDisk))
@@ -3808,58 +3798,25 @@ void CSalamanderGeneral::CallPluginOperationFromDisk(int panel, SalPluginOperati
             TRACE_E("CSalamanderGeneral::CallPluginOperationFromDisk(): there must be windows (disk) path in panel!");
             return;
         }
-        if (p->Files->Count + p->Dirs->Count <= 0)
-        {
-            TRACE_I("CSalamanderGeneral::CallPluginOperationFromDisk(): no items in panel!");
+        auto* scope = CPluginPanelSubjectScope::Current(ServiceOwner);
+        if (p->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree && (!scope || !scope->Projects(p)))
             return;
-        }
-        // prepare data for enumerating files and directories from the panel
+        const auto subject = scope && scope->Source == p ? *scope->Subject : p->CaptureActionSubject(atCopy);
+        const auto current = [&]() { return p->ActionSubjectCurrent(subject) && (!scope || scope->Current()); };
+        if (subject.Root || subject.Empty() || !current())
+            return;
+
+        // Same owned enumeration used by ordinary folder controllers. Tree rows
+        // stay empty; plugins receive the captured parent + selected directory.
         CPanelTmpEnumData data;
-        int oneIndex = -1;
-        int count = p->GetSelCount();
-        if (count > 0) // some files are selected
-        {
-            data.IndexesCount = count;
-            data.Indexes = new int[count];
-            if (data.Indexes == NULL)
-            {
-                TRACE_E(LOW_MEMORY);
-                return;
-            }
-            else
-                p->GetSelItems(count, data.Indexes);
-        }
-        else // take the focus
-        {
-            oneIndex = p->GetCaretIndex();
-
-            BOOL subDir;
-            if (p->Dirs->Count > 0)
-                subDir = (wcscmp(p->Dirs->At(0).Name, L"..") == 0);
-            else
-                subDir = FALSE;
-            if (oneIndex == 0 && subDir)
-            {
-                TRACE_E("Unexpected situation in CSalamanderGeneral::CallPluginOperationFromDisk(): no files nor directories selected and focus is on up-dir symbol.");
-                return;
-            }
-
-            data.IndexesCount = 1;
-            data.Indexes = &oneIndex; // not deallocated
-        }
-        data.CurrentIndex = 0;
-        data.ZIPPath = p->GetZIPPath();
-        data.Dirs = p->Dirs;
-        data.Files = p->Files;
-        data.ArchiveDir = p->GetArchiveDir();
-        data.WorkPathW = p->GetPathW();
-        data.EnumLastDir = NULL;
-        data.EnumLastIndex = -1;
-
-        callback(p->GetPathW(), PanelEnumDiskSelection, &data, param);
-
-        if (count > 0)
-            delete[] (data.Indexes);
+        std::vector<int> indexes(subject.Selection.Items.size());
+        for (std::size_t i = 0; i < indexes.size(); ++i) indexes[i] = static_cast<int>(i);
+        data.Indexes = indexes.data();
+        data.IndexesCount = static_cast<int>(indexes.size());
+        data.SetSubject(subject, current);
+        data.WorkPathW = subject.Selection.SourcePathW;
+        if (current())
+            callback(subject.Selection.SourcePathW.c_str(), PanelEnumDiskSelection, &data, param);
     }
 }
 
@@ -4009,121 +3966,103 @@ int GetWMCommandFromSalCmd(int salCmd)
     return -1;
 }
 
+namespace
+{
+std::shared_ptr<const sally::commands::Origin> CaptureSdkCommandOrigin(std::shared_ptr<sally::commands::MainActionTargets> targets = {})
+{
+    if (const auto menu = CPluginSdkMenuScope::CurrentOrigin()) return *menu;
+    if (GetCurrentThreadId() == MainThreadID)
+    {
+        if (!MainWindow) return {};
+        auto origin = sally::commands::MainActions(*MainWindow).Capture();
+        origin.Source = sally::commands::ActionSource::Menu;
+        return std::make_shared<const sally::commands::Origin>(std::move(origin));
+    }
+    // Worker SDK requests pin the published target; mutable panels stay on their
+    // owner thread. A suspended target is unavailable, never a later fallback.
+    return targets ? targets->Read() : nullptr;
+}
+
+BOOL ReadSdkCommand(const CSalCommandsAux& row, CSalamanderStringBuffer* name,
+    BOOL* enabled, int* type)
+{
+    if (GetCurrentThreadId() != MainThreadID || !MainWindow) return FALSE;
+    const auto origin = CaptureSdkCommandOrigin();
+    if (!origin) return FALSE;
+    auto& actions = sally::commands::MainActions(*MainWindow);
+    const auto id = actions.ActionForCommand(row.Cmd);
+    if (id.empty()) return FALSE;
+    std::wstring label = ::LoadStrW(row.TextID);
+    const auto separator = label.find(L'\t');
+    if (separator != std::wstring::npos) label.resize(separator);
+    const auto shortcut = actions.ShortcutText(id, origin->Context);
+    if (!shortcut.empty()) label += L"\t" + shortcut;
+    if (name && !sally::plugin_abi::WriteStringBuffer(*name, label)) return FALSE;
+    const auto availability = actions.Query(id, *origin);
+    if (enabled) *enabled = availability.Enabled ? TRUE : FALSE;
+    if (type) *type = row.Type;
+    return TRUE;
+}
+}
+
 BOOL CSalamanderGeneral::GetSalamanderCommand(
     int salCmd, CSalamanderStringBuffer* name, BOOL* enabled, int* type)
 {
     CALL_STACK_MESSAGE2("CSalamanderGeneral::GetSalamanderCommand(%d, , ,)", salCmd);
-    int index = 0;
-    while (SalCommandsArray[index].SalCmd != -1)
+    if (enabled) *enabled = FALSE;
+    if (type) *type = sctyUnknown;
+    try
     {
-        if (SalCommandsArray[index].SalCmd == salCmd) // found it
+        for (const auto& row : SalCommandsArray)
         {
-            // need to compute the command states; SalCommandsArray uses them
-            MainWindow->OnEnterIdle();
-
-            if (name != NULL && !sally::plugin_abi::WriteStringBuffer(
-                                    *name, ::LoadStrW(SalCommandsArray[index].TextID)))
-                return FALSE;
-            if (SalCommandsArray[index].Enabled != NULL)
-            {
-                if (enabled != NULL)
-                    *enabled = *(SalCommandsArray[index].Enabled);
-            }
-            if (type != NULL)
-                *type = SalCommandsArray[index].Type;
-
-            return TRUE;
+            if (row.SalCmd == -1) break;
+            if (row.SalCmd == salCmd) return ReadSdkCommand(row, name, enabled, type);
         }
-        index++;
     }
+    catch (...) { TRACE_E("Unable to query SDK command."); }
     return FALSE;
 }
 
 BOOL CSalamanderGeneral::EnumSalamanderCommands(
-    int* index, int* salCmd, CSalamanderStringBuffer* name, BOOL* enabled,
-    int* type)
+    int* index, int* salCmd, CSalamanderStringBuffer* name, BOOL* enabled, int* type)
 {
     CALL_STACK_MESSAGE1("CSalamanderGeneral::EnumSalamanderCommands(, , , ,)");
-    if (salCmd != NULL)
-        *salCmd = -1;
-    if (name != NULL &&
-        !sally::plugin_abi::WriteStringBuffer(*name, std::wstring()))
-        return FALSE;
-    if (enabled != NULL)
-        *enabled = TRUE;
-    if (type != NULL)
-        *type = sctyUnknown;
-
-    if (index != NULL && *index >= 0 && SalCommandsArray[*index].SalCmd != -1)
+    if (salCmd) *salCmd = -1;
+    if (enabled) *enabled = FALSE;
+    if (type) *type = sctyUnknown;
+    try
     {
-        if (*index == 0)
-        {
-            // need to compute the command states; SalCommandsArray uses them
-            MainWindow->OnEnterIdle();
-        }
-
-        if (salCmd != NULL)
-            *salCmd = SalCommandsArray[*index].SalCmd;
-        if (name != NULL && !sally::plugin_abi::WriteStringBuffer(
-                                *name, ::LoadStrW(SalCommandsArray[*index].TextID)))
-            return FALSE;
-        if (SalCommandsArray[*index].Enabled != NULL)
-        {
-            if (enabled != NULL)
-                *enabled = *(SalCommandsArray[*index].Enabled);
-        }
-        if (type != NULL)
-            *type = SalCommandsArray[*index].Type;
-
-        (*index)++;
+        if (name && !sally::plugin_abi::WriteStringBuffer(*name, std::wstring())) return FALSE;
+        const int count = static_cast<int>(sizeof(SalCommandsArray) / sizeof(SalCommandsArray[0])) - 1;
+        if (!index || *index < 0 || *index >= count) return FALSE;
+        const auto& row = SalCommandsArray[*index];
+        if (!ReadSdkCommand(row, name, enabled, type)) return FALSE;
+        if (salCmd) *salCmd = row.SalCmd;
+        ++*index;
         return TRUE;
     }
+    catch (...) { TRACE_E("Unable to enumerate SDK commands."); }
     return FALSE;
 }
 
 void CSalamanderGeneral::PostSalamanderCommand(int salCmd)
 {
     CALL_STACK_MESSAGE2("CSalamanderGeneral::PostSalamanderCommand(%d)", salCmd);
-    if (salCmd < 0 || salCmd >= 500)
+    if (salCmd < 0 || salCmd >= 500) return;
+    try
     {
-        TRACE_E("CSalamanderGeneral::PostSalamanderCommand: salCmd is invalid (" << salCmd << " is not in range 0-499).");
-        return;
-    }
-
-    if (MainThreadID == GetCurrentThreadId())
-    { // because of calls from the entry point where Plugin is set to -1 (just to look up plugin data)
-        // before WM_USER_POSTCMDORUNLOADPLUGIN would arrive, Plugin would be reset (according to the entry point's return value)
-        CPluginData* data = Plugins.GetPluginData(Plugin);
-        if (data != NULL)
+        // Capture before deferred delivery. Invalid/unknown commands remain inert;
+        // no raw WM_COMMAND route is allowed to recapture a different target.
+        const auto origin = CaptureSdkCommandOrigin(ServiceTargets);
+        if (!origin) return;
+        if (GetCurrentThreadId() == MainThreadID)
         {
-            data->Commands.Add(salCmd);
-            ExecCmdsOrUnloadMarkedPlugins = TRUE;
+            if (ServiceOwner) ServiceOwner->QueueServiceRequest(2 + salCmd, origin);
         }
         else
-        {
-            TRACE_E("Unexpected situation in CSalamanderGeneral::PostSalamanderCommand().");
-        }
+            CPlugins::PostServiceRequest(ServicePosts, ServiceInstance, ServiceLifetime, 2 + salCmd, false, origin);
     }
-    else // outside the entry point the Plugin is certainly set...
-    {
-        if (MainWindow != NULL && MainWindow->HWindow != NULL)
-        {
-            // check for a call while the entry point is starting (Plugin is set to -1)
-            if ((INT_PTR)Plugin == -1)
-            {
-                TRACE_E("You can call CSalamanderGeneral::PostSalamanderCommand only from main "
-                        "thread when plugin entry-point is not finished yet!");
-            }
-            else
-            { // 0 - unload, 1 - rebuild menu, 2-501 salCmd, 502-1000501 menuCmd
-                PostMessage(MainWindow->HWindow, WM_USER_POSTCMDORUNLOADPLUGIN, (WPARAM)Plugin, 2 + salCmd);
-            }
-        }
-        else
-        {
-            TRACE_E("Unexpected situation (2) in CSalamanderGeneral::PostSalamanderCommand().");
-        }
-    }
+    catch (...) { TRACE_E("Unable to post SDK command."); }
 }
 
 void CSalamanderGeneral::SetUserWorkedOnPanelPath(int panel)
@@ -5379,6 +5318,7 @@ void CSalamanderGeneral::OpenNetworkContextMenu(HWND parent, int panel, BOOL for
     }
 
     CFilesWindow* p = GetPanel(panel);
+    if (p && MainWindow->FolderTrees && MainWindow->FolderTrees->HasErrorView(p)) return;
     if (p != NULL)
     {
         BeginStopRefresh(); // no refreshes needed (formality: the call comes from a plug-in, so refreshes are already disabled by EnterPlugin)
@@ -6131,7 +6071,9 @@ BOOL CSalamanderForOperations::MoveFiles(const wchar_t* source, const wchar_t* t
         TRACE_E("Incorrect call to CSalamanderForOperations::MoveFiles");
         return FALSE;
     }
-    return Panel->MoveFiles(source, target, remapNameFrom, remapNameTo);
+    const auto result = Panel->MoveFiles(source, target, remapNameFrom, remapNameTo);
+    if (!result) sally::operations::OutcomeScope::Omitted();
+    return result;
 }
 
 //
@@ -6175,7 +6117,7 @@ BOOL CSalamanderForViewFileOnFS::OpenViewer(HWND parent, const wchar_t* fileName
 
     BOOL ret = ViewFileInt(parent, fileName, AltView, HandlerID,
                            (fileLock != NULL && fileLockOwner != NULL),
-                           lock, lockOwner, FALSE, -1, -1);
+                           lock, lockOwner, FALSE, -1, -1, StillValid);
 
     if (fileLock != NULL)
         *fileLock = lock;

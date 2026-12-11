@@ -115,6 +115,26 @@ BEGIN
     DEFPUSHBUTTON   "Schließen",IDOK,242,178,60,16
 END
 
+IDD_TAB_COLOR DIALOGEX 0, 0, 230, 128
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Tab-Farbe"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    CONTROL         "&Heller Modus",IDC_TAB_COLOR_LIGHT,"Button",BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP,8,7,104,10
+    CONTROL         "&Dunkler Modus",IDC_TAB_COLOR_DARK,"Button",BS_AUTORADIOBUTTON,118,7,104,10
+    CONTROL         "Rot",IDC_TAB_COLOR_RED,"Button",BS_OWNERDRAW | WS_TABSTOP | WS_GROUP,8,22,51,30
+    CONTROL         "Orange",IDC_TAB_COLOR_ORANGE,"Button",BS_OWNERDRAW | WS_TABSTOP,63,22,51,30
+    CONTROL         "Bernstein",IDC_TAB_COLOR_AMBER,"Button",BS_OWNERDRAW | WS_TABSTOP,118,22,51,30
+    CONTROL         "Grün",IDC_TAB_COLOR_GREEN,"Button",BS_OWNERDRAW | WS_TABSTOP,173,22,51,30
+    CONTROL         "Türkis",IDC_TAB_COLOR_TEAL,"Button",BS_OWNERDRAW | WS_TABSTOP,8,56,51,30
+    CONTROL         "Blau",IDC_TAB_COLOR_BLUE,"Button",BS_OWNERDRAW | WS_TABSTOP,63,56,51,30
+    CONTROL         "Lila",IDC_TAB_COLOR_PURPLE,"Button",BS_OWNERDRAW | WS_TABSTOP,118,56,51,30
+    CONTROL         "Rosa",IDC_TAB_COLOR_PINK,"Button",BS_OWNERDRAW | WS_TABSTOP,173,56,51,30
+    CONTROL         "Standard",IDC_TAB_COLOR_DEFAULT,"Button",BS_OWNERDRAW | WS_TABSTOP,8,90,106,30
+    PUSHBUTTON      "Abbrechen",IDCANCEL,174,106,48,14,WS_GROUP
+END
+
+
 IDD_CFGPAGE_REGIONAL DIALOGEX 65, 18, 299, 231
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CAPTION
 CAPTION "Sprache"
@@ -1205,7 +1225,8 @@ BEGIN
     LTEXT           "Wählen Sie die Befehls-Shell für die folgenden Tastenkombinationen.",IDC_STATIC_1,2,4,264,8
     LTEXT           "Eine umfangreiche Liste der Tastaturbelegung finden Sie in der",IDC_STATIC_2,2,17,196,8
     LTEXT           "Hilfe",IDC_KEYBOARD_SHORTCUTS,198,17,17,8,WS_TABSTOP
-    LTEXT           "Sie können für die Plugin-Befehle die Tastaturbelegung festlegen:\r  1. Wählen Sie 'Plugins anpassen' im Plugins-Menü\r  2. Wählen Sie das gewünschte Plugin\r  3. Klicken Sie die Schaltfläche 'Tastatur'",IDC_STATIC_3,2,31,282,32
+    PUSHBUTTON      "&Befehlstastenkürzel...",IDC_ACTION_KEYBOARD,2,33,200,14
+    LTEXT           "Befehl und Belegung wählen, ein Tastenkürzel aufzeichnen und Hinzufügen oder Ersetzen wählen. Tauschen betrifft nur die ausgewählten Belegungen.",IDC_STATIC_3,2,51,282,24
     GROUPBOX        "Befehls-Shell",IDC_SHELL_GROUP,2,76,295,149
     LTEXT           "Stan&dard-Shell:",IDC_SHELL_DEFAULT_LABEL,10,91,103,8
     COMBOBOX        IDC_SHELL_DEFAULT,116,88,171,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -1381,10 +1402,10 @@ END
 
 IDD_FINDIGNORE DIALOGEX 67, 38, 315, 182
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
-CAPTION "Verzeichnisliste ignorieren"
+CAPTION "Liste ignorierter Verzeichnisse"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "&Verzeichnisse die während der Suche ignoriert werden sollen:",IDC_FFI_NAMESLABEL,6,11,113,8
+    LTEXT           "&Verzeichnisse, die während der Suche ignoriert werden sollen:",IDC_FFI_NAMESLABEL,6,11,302,8
     LISTBOX         IDC_FFI_NAMES,6,21,302,112,LBS_OWNERDRAWFIXED | LBS_DISABLENOSCROLL | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Die Suche beginnt im Wurzelverzeichnis (UNC oder Lokal) und wird duch ein [\\] spezifiziert.",IDC_STATIC_1,6,136,302,8
     LTEXT           "Die ausgewählten Verzeichnisse werden während der Suche ignoriert.",IDC_STATIC_2,6,146,302,8
@@ -1396,10 +1417,10 @@ END
 
 IDD_FINDSETTINGS DIALOGEX 67, 38, 310, 216
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
-CAPTION "Einstellungen speichern"
+CAPTION "Einstellungsverwaltung"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "&Namen der Einstellungen:",IDC_FFS_NAMESLABEL,7,11,60,8
+    LTEXT           "&Namen der Einstellungen:",IDC_FFS_NAMESLABEL,7,11,296,8
     LISTBOX         IDC_FFS_NAMES,7,21,296,92,LBS_OWNERDRAWFIXED | LBS_DISABLENOSCROLL | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Name:",IDC_STATIC_1,7,116,41,8
     LTEXT           "",IDC_FFS_NAMED,49,116,255,8
@@ -1414,7 +1435,7 @@ BEGIN
     CONTROL         "&Lade diese Einstellungen wenn der Suchen Dialog geöffnet wird",IDC_FFS_AUTOLOAD,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,175,282,12
     CONTROL         "",IDC_STATIC_6,"Static",SS_ETCHEDHORZ | WS_GROUP,6,191,299,1
-    PUSHBUTTON      "&Aktuelle hinzufügen",IDC_FFS_ADD,7,197,50,14
+    PUSHBUTTON      "&Aktuelle hinzufügen",IDC_FFS_ADD,7,197,126,14
     PUSHBUTTON      "OK",IDOK,141,197,50,14
     PUSHBUTTON      "Abbrechen",IDCANCEL,197,197,50,14
     PUSHBUTTON      "Hilfe",IDHELP,253,197,50,14
@@ -1753,7 +1774,7 @@ END
 
 IDD_FIND_LOG DIALOGEX 10, 24, 386, 220
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
-CAPTION "Logdatei suchen"
+CAPTION "Suchprotokoll"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
     LTEXT           "Generierte &Mitteilungen während der Suche:",IDC_STATIC_1,5,4,133,8
@@ -1896,7 +1917,7 @@ BEGIN
     LTEXT           "Elemente.",IDC_STATIC_8,175,181,34,8
 END
 
-IDD_CFGPAGE_PANELS DIALOGEX 64, 22, 299, 270
+IDD_CFGPAGE_PANELS DIALOGEX 64, 22, 299, 230
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CAPTION
 CAPTION "Dateifenster"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
@@ -1937,13 +1958,33 @@ BEGIN
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,10,202,217,12
     CONTROL         "Er&weiterungen auch bei Verzeichnissen beachten (in Spalte 'Erw' anzeigen)",IDC_SORTDIRSBYEXT,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,10,214,285,12
-    LTEXT           "Tabs",IDC_STATIC_10,1,232,20,8
-    CONTROL         "",IDC_STATIC_11,"Static",SS_ETCHEDHORZ | WS_GROUP,23,236,274,1
-    CONTROL         "Neue Tabs am Ende der Ta&b-Leiste öffnen",IDC_TABSATEND,
-                    "Button",BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP,10,242,282,12
-    CONTROL         "Total-Commander-Tasten&kürzel für Tabs verwenden (Strg+T, Strg+W)",IDC_TABKEYSTC,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,10,254,282,12
 END
+
+IDD_CFGPAGE_TABS DIALOGEX 64, 22, 299, 296
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CAPTION
+CAPTION "Tabs"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT "Allgemein",IDC_TABS_GENERAL,1,1,90,8
+    CONTROL "",IDC_TABS_GENERAL_LINE,"Static",SS_ETCHEDHORZ | WS_GROUP,94,5,203,1
+    CONTROL "Neue Tabs am Ende der Ta&b-Leiste öffnen",IDC_TABSATEND,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_GROUP | WS_TABSTOP,10,12,282,22
+    LTEXT "Verzeichnisbaum",IDC_TREE_GROUP,1,40,96,8
+    CONTROL "",IDC_TREE_LINE,"Static",SS_ETCHEDHORZ | WS_GROUP,100,44,197,1
+    CONTROL "Neu erstellte Ordner im Verzeichnisbaum auswählen",IDC_TREE_SELECTNEW,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_GROUP | WS_TABSTOP,10,52,282,22
+    CONTROL "Ordner in mit einem Baum verknüpften Dateitabs anzeigen (&F)",IDC_TREE_REVEAL_ACTIVATE,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,10,76,282,22
+    LTEXT "Beim Tabwechsel bleibt die andere Seite unverändert.",IDC_TREE_REVEAL_SELECT,10,100,282,22
+    LTEXT "Bei der Eingabe folgt die verknüpfte Dateiansicht:",IDC_TREE_SEARCH_LABEL,10,123,282,10
+    COMBOBOX IDC_TREE_SEARCH_FOLLOW,10,136,282,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Zielvorschläge",IDC_DESTINATION_GROUP,1,168,180,8
+    CONTROL "",IDC_DESTINATION_LINE,"Static",SS_ETCHEDHORZ | WS_GROUP,184,172,113,1
+    LTEXT "Wenn gegenüber kein nutzbares Ziel sichtbar ist: (&O)",IDC_DESTINATION_LABEL,10,181,282,18
+    COMBOBOX IDC_DESTINATION_POLICY,10,202,282,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "",IDC_DESTINATION_NOTE,10,222,282,30
+    LTEXT "Zielor&dner:",IDC_FIXED_DESTINATION_LABEL,10,256,232,10
+    EDITTEXT IDE_FIXED_DESTINATION,10,268,232,14,ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON "Du&rchsuchen...",IDB_FIXED_DESTINATION,247,268,45,14
+END
+
 
 IDD_CANNOTSETATTRSINFO DIALOGEX 15, 33, 353, 89
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
@@ -3038,6 +3079,7 @@ STRINGTABLE
  IDS_TBTT_SORTBYEXT,           "Nach Erweiterung sortieren\tStrg+F4"
  IDS_TBTT_SORTBYSIZE,          "Nach Größe sortieren\tStrg+F6"
  IDS_TBTT_SORTBYDATE,          "Nach Datum sortieren\tStrg+F5"
+ IDS_TBTT_SORTBYATTR "Nach Attributen sortieren"
  IDS_TBTT_PARENTDIR,           "Übergeordnetes Verzeichnis\tRücktaste"
  IDS_TBTT_ROOTDIR,             "Wurzelverzeichnis\tUmschalt+Rücktaste"
  IDS_TBTT_FILTER,              "Filter\tStrg+F12"
@@ -3067,8 +3109,8 @@ STRINGTABLE
  IDS_TBTT_CONTEXTHELP,         "Was ist das?\tUmschalt+F1"
  IDS_TBTT_CHANGEDRIVE,         "Laufwerk wechseln"
  IDS_TBTT_EDIT,                "Bearbeiten\tF4"
- IDS_TBTT_OPENINOTHER_A        "Fokussiere Name im anderen Fenster"
- IDS_TBTT_OPENINOTHER          "Öffne Name im anderen Fenster"
+ IDS_TBTT_OPENINOTHER_A        "Eintrag im anderen Dateifenster fokussieren"
+ IDS_TBTT_OPENINOTHER          "Eintrag im anderen Dateifenster öffnen"
  IDS_TBTT_ASOTHERPANEL         "Zum Pfad des anderen Fensters"
  IDS_TBTT_HIDE_SELECTED        "Ausgewählte Namen ausblenden"
  IDS_TBTT_HIDE_UNSELECTED      "Nicht ausgewählte Namen ausblenden"
@@ -4286,6 +4328,7 @@ BEGIN
  IDS_TAB_LIMIT, "Ein Dateifenster kann höchstens %d Tabs enthalten."
  IDS_MENU_TAB_RENAME, "Tab &umbenennen..."
  IDS_MENU_TAB_LOCK, "Tab sp&erren"
+ IDS_MENU_TAB_COLOR, "Tab-&Farbe..."
  IDS_MENU_TAB_MOVELEFT, "Tab nach l&inks verschieben"
  IDS_MENU_TAB_MOVERIGHT, "Tab nach &rechts verschieben"
  IDS_TAB_RENAME_TITLE, "Tab umbenennen"
@@ -4321,6 +4364,278 @@ BEGIN
     IDS_UM_FOLDERMASK_CUE "Fotos;src  (leer = jeder Ordner)"
     IDS_UM_SHOWWHEN_FILE_HINT "wenn %s"
     IDS_UM_SHOWWHEN_FOLDER_HINT "in %s"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_MINIMIZE "Fenster minimieren"
+    IDS_ACTION_BUSY "Beenden Sie zuerst die aktuelle Aktion oder brechen Sie sie ab."
+    IDS_ACTION_UNAVAILABLE "Dieser Befehl ist für die aktuelle Auswahl oder den aktuellen Ort nicht verfügbar."
+    IDS_ACTION_STALE "Das ursprüngliche Panel oder der ursprüngliche Tab wurde geändert. Öffnen Sie die Befehlspalette erneut."
+    IDS_ACTION_STALE_MENU "Die Dateien wurden geändert, während das Menü geöffnet war. Wählen Sie den Befehl erneut."
+    IDS_ACTION_LOAD_ERROR "Die Tastatureinstellungen konnten nicht geladen werden. Die gespeicherten Einstellungen wurden beibehalten. Prüfen Sie sie unter Konfiguration > Tastatur."
+    IDS_FIND_PRESETS_CHANGED "Die gespeicherten Sucheinstellungen wurden in einem anderen Fenster geändert. Ihre Änderungen wurden nicht übernommen."
+    IDS_ACTION_PALETTE "Befehlspalette"
+    IDS_ACTION_SEARCH "Befehle &suchen:"
+    IDS_ACTION_AVAILABLE_ONLY "Nur &verfügbare"
+    IDS_ACTION_RUN "&Ausführen"
+    IDS_ACTION_CANCEL "Abbrechen"
+    IDS_ACTION_COMMAND "Befehl"
+    IDS_ACTION_SHORTCUT "Tastenkürzel"
+    IDS_ACTION_PROVIDER "Anbieter"
+    IDS_ACTION_DETAIL_FORMAT "%s: %s"
+    IDS_ACTION_NO_RESULTS "Keine passenden Befehle."
+    IDS_ACTION_PALETTE_HINT "Zum Suchen tippen. Mit Auf/Ab auswählen, mit Eingabe ausführen, mit Esc schließen."
+    IDS_ACTION_INVERT_ALL "Auswahl umkehren (einschließlich Ordnern)"
+    IDS_KEY_TITLE "Tastenkürzel"
+    IDS_KEY_EDIT "Tasten&kürzel bearbeiten..."
+    IDS_KEY_ADD "&Hinzufügen"
+    IDS_KEY_REPLACE "&Ersetzen"
+    IDS_KEY_REMOVE "Ent&fernen"
+    IDS_KEY_RESET "&Zurücksetzen"
+    IDS_KEY_RECORD "Taste a&ufzeichnen"
+    IDS_KEY_SWAP "Ausgewählte Belegung &tauschen"
+    IDS_KEY_APPLY "Ü&bernehmen"
+    IDS_KEY_SAVE "Spei&chern"
+    IDS_KEY_BINDINGS "Belegungen"
+    IDS_KEY_CONTEXT "Kontext"
+    IDS_KEY_PRESS "Ein Tastenkürzel drücken. Esc bricht die Aufzeichnung ab."
+    IDS_KEY_DRAFT "Entwurfsänderungen werden erst mit Übernehmen oder Speichern wirksam."
+    IDS_KEY_APPLIED "Änderungen übernommen. Abbrechen behält diese Änderungen bei."
+    IDS_KEY_CONFLICT "Dieses Tastenkürzel ist zugewiesen an:"
+    IDS_KEY_MULTI "Mehrere Belegungen stehen im Konflikt. Entfernen Sie sie ausdrücklich oder wählen Sie ein anderes Tastenkürzel."
+    IDS_KEY_RESERVED "Dieses Tastenkürzel ist hier für Navigation, Bearbeitung, eine Shell oder ein Werkzeug reserviert."
+    IDS_KEY_SAVE_FAILED "Die Einstellungen konnten nicht gespeichert werden. Ihr Entwurf wurde beibehalten."
+    IDS_KEY_CHANGED "Die Befehlsliste oder die übernommenen Einstellungen wurden geändert. Ihr Entwurf bleibt erhalten; öffnen Sie den Editor vor dem Übernehmen erneut."
+    IDS_KEY_INVALID "Diese Änderung konnte nicht zugewiesen werden. Beheben Sie Konflikte oder wählen Sie ein anderes Tastenkürzel."
+    IDS_KEY_HINT "Befehl und Belegung wählen, ein Tastenkürzel aufzeichnen und Hinzufügen oder Ersetzen wählen. Tauschen betrifft nur die ausgewählten Belegungen."
+    IDS_KEY_CONTEXT_MAIN "Hauptfenster"
+    IDS_KEY_CONTEXT_PANEL "Dateifenster"
+    IDS_KEY_CONTEXT_TEXT "Textfelder im Hauptfenster"
+    IDS_KEY_CONTEXT_COMMANDLINE "Befehlszeile"
+    IDS_KEY_CONTEXT_FIND "Suche"
+    IDS_KEY_CONTEXT_RESULTS "Suchergebnisse"
+    IDS_KEY_CONTEXT_VIEWER "Interner Betrachter"
+    IDS_KEY_CONTEXT_PLUGIN "Plugin-Fenster"
+    IDS_KEY_OPEN "&Befehlstastenkürzel..."
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_VIEWER_0 "Öffnen..."
+    IDS_ACTION_VIEWER_1 "Aktualisieren"
+    IDS_ACTION_VIEWER_2 "Vorherige Datei"
+    IDS_ACTION_VIEWER_3 "Nächste Datei"
+    IDS_ACTION_VIEWER_4 "Vorherige ausgewählte Datei"
+    IDS_ACTION_VIEWER_5 "Nächste ausgewählte Datei"
+    IDS_ACTION_VIEWER_6 "Erste Datei"
+    IDS_ACTION_VIEWER_7 "Letzte Datei"
+    IDS_ACTION_VIEWER_8 "Beenden"
+    IDS_ACTION_VIEWER_9 "Kopieren"
+    IDS_ACTION_VIEWER_10 "In Datei kopieren..."
+    IDS_ACTION_VIEWER_11 "Alles auswählen"
+    IDS_ACTION_VIEWER_12 "Suchen..."
+    IDS_ACTION_VIEWER_13 "Nächsten suchen"
+    IDS_ACTION_VIEWER_14 "Vorherigen suchen"
+    IDS_ACTION_VIEWER_15 "Anzeigemodus automatisch auswählen"
+    IDS_ACTION_VIEWER_16 "Hex"
+    IDS_ACTION_VIEWER_17 "Text"
+    IDS_ACTION_VIEWER_18 "Aktuellen Anzeigemodus als Standard festlegen"
+    IDS_ACTION_VIEWER_19 "Vollbild"
+    IDS_ACTION_VIEWER_20 "Gehe zu Position..."
+    IDS_ACTION_VIEWER_21 "Zeilenumbruch"
+    IDS_ACTION_VIEWER_22 "Konfiguration..."
+    IDS_ACTION_VIEWER_23 "Auswahl automatisch in die Zwischenablage kopieren"
+    IDS_ACTION_VIEWER_24 "Inhalt der Hilfe zum Dateibetrachter"
+    IDS_ACTION_VIEWER_25 "Hilfe zu Tastenkombinationen"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_VIEWER_FIND_RUN "Suche starten"
+    IDS_ACTION_VIEWER_FIND_FORWARD "Suchrichtung: Vorwärts"
+    IDS_ACTION_VIEWER_FIND_BACKWARD "Suchrichtung: Rückwärts"
+    IDS_ACTION_VIEWER_FIND_WORDS "Suche: Nur ganze Wörter"
+    IDS_ACTION_VIEWER_FIND_CASE "Suche: Groß-/Kleinschreibung beachten"
+    IDS_ACTION_VIEWER_FIND_REGEX "Suche: Regulärer Ausdruck"
+    IDS_ACTION_VIEWER_FIND_HEX "Suche: Hexadezimale Eingabe"
+    IDS_ACTION_VIEWER_OFFSET_RUN "Zur eingegebenen Dateiposition springen"
+    IDS_ACTION_VIEWER_OFFSET_HEX "Dateiposition: Hexadezimale Eingabe"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_VIEWER_FIND_HELP "Suchen: Hilfe"
+    IDS_ACTION_VIEWER_OFFSET_HELP "Gehe zu Position: Hilfe"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_FIND_ADVANCED "Er&weitert..."
+    IDS_ACTION_FIND_PATTERNS "Re&guläre Ausdrücke..."
+    IDS_ACTION_FIND_CRITERIA "Erweiterte Optionen"
+    IDS_ACTION_FIND_CRITERIA_RESET "Z&urücksetzen"
+    IDS_ACTION_FIND_SETTINGS "Einstellungsverwaltung"
+    IDS_ACTION_FIND_ADD_CURRENT "&Aktuelle hinzufügen"
+    IDS_ACTION_FIND_IGNORE_LIST "Liste ignorierter Verzeichnisse"
+    IDS_ACTION_FIND_IGNORE_RESET "Z&urücksetzen..."
+    IDS_ACTION_FIND_LOG "Suchprotokoll"
+    IDS_ACTION_FIND_LOG_FOCUS "&Fokus"
+    IDS_ACTION_FIND_LOG_IGNORE "&Ignorieren..."
+    IDS_ACTION_FIND_DUPLICATES "Doppelte Dateien finden"
+    IDS_ACTION_FIND_HELP "Hilfe"
+    IDS_ACTION_FIND_LIST_NEW "Neu"
+    IDS_ACTION_FIND_LIST_RENAME "Umbenennen"
+    IDS_ACTION_FIND_LIST_DELETE "Löschen"
+    IDS_ACTION_FIND_LIST_UP "Nach oben verschieben"
+    IDS_ACTION_FIND_LIST_DOWN "Nach unten verschieben"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_FIND_SETTINGS_NAMES "&Namen der Einstellungen:"
+    IDS_ACTION_FIND_IGNORE_NAMES "&Verzeichnisse, die während der Suche ignoriert werden sollen:"
+    IDS_ACTION_FIND_IGNORE_CHANGED "Die Liste ignorierter Verzeichnisse wurde in einem anderen Fenster geändert. Ihre Änderungen wurden nicht übernommen."
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TREE_TOGGLE "Verzeichnis&baum\tCtrl+Shift+E"
+    IDS_TREE_FILES "Dateien"
+    IDS_TREE_RETRY "&Wiederholen"
+    IDS_TREE_LOADING "%s wird gelesen..."
+    IDS_TREE_UNAVAILABLE "Dieser Ort ist im lokalen Verzeichnisbaum nicht verfügbar."
+    IDS_TREE_LOWMEM "Nicht genügend Speicher. Lesen Sie den Ordner erneut ein."
+    IDS_TREE_SHOWOWNER "Zugehörigen Baum anzeigen"
+    IDS_TREE_SHOWFILES "Zugehöriges Dateifenster anzeigen"
+    IDS_TREE_MENU "Registerkartenmenü"
+    IDS_TREE_STOP "Lesen &anhalten"
+    IDS_TREE_OWNED "Diese Dateien-Registerkarte gehört zu ihrem Baum. Schließen oder ändern Sie den zugehörigen Baum."
+    IDS_TREE_ROOTOP "Dieser Vorgang erfordert einen Ordner. Das Laufwerksstammverzeichnis ist nicht zulässig."
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TREE_STOPPED "Lesen angehalten."
+END
+
+
+// BEGIN TABS POLICY STRINGS
+STRINGTABLE
+BEGIN
+    IDS_DESTINATION_RECENT "Zuletzt besuchter normaler Tab gegenüber (Standard)"
+    IDS_DESTINATION_ASK "Ziel jedes Mal auswählen"
+    IDS_DESTINATION_NEAREST "Nächster normaler Tab (zuerst links)"
+    IDS_DESTINATION_SUCCESS "Letztes erfolgreiches Ziel"
+    IDS_DESTINATION_FIXED "Fester Zielordner"
+    IDS_DESTINATION_NOTE_RECENT "Den zuletzt besuchten normalen Tab gegenüber verwenden. Ein sichtbarer normaler Tab hat Vorrang."
+    IDS_DESTINATION_NOTE_ASK "Ziel ausdrücklich wählen, wenn gegenüber kein nutzbares Ziel sichtbar ist."
+    IDS_DESTINATION_NOTE_NEAREST "Links vom aktiven Tab gegenüber suchen, danach rechts, ohne Umlauf."
+    IDS_DESTINATION_NOTE_SUCCESS "Das letzte vollständig erfolgreiche Ziel gegenüber für diese Vorgangsgruppe verwenden. Kopieren und Verschieben teilen einen Verlauf."
+    IDS_DESTINATION_NOTE_FIXED "Diesen Ordner für beide Quellseiten verwenden. Ein sichtbarer normaler Tab hat Vorrang."
+    IDS_DESTINATION_INVALID "Wählen Sie einen absoluten Laufwerks- oder Netzwerkordner als festes Ziel."
+END
+// END TABS POLICY STRINGS
+
+// Navigation synchronization
+STRINGTABLE
+BEGIN
+    IDS_SYNC_MENU "Synchronisieren mit"
+    IDS_SYNC_STOP "Synchronisierung beenden"
+    IDS_SYNC_SHOW "Synchronisierten Tab anzeigen"
+    IDS_SYNC_SHOWFOLDERS "Ordner anzeigen"
+    IDS_SYNC_READY "Synchronisiert mit %ls"
+    IDS_SYNC_FOLLOWING "Wechsel zu %ls"
+    IDS_SYNC_PAUSED "Synchronisierung pausiert: %ls"
+    IDS_SYNC_UNAVAILABLE "Nicht verfügbar: %ls"
+    IDS_SYNC_MARKER "Synchronisierungszeichen"
+    IDS_SYNC_RETRY "Synchronisierung erneut versuchen"
+    IDS_SYNC_CONFIG_FOLDERS "Ordner in Dateitabs anzeigen, die mit einem Baum erstellt wurden"
+    IDS_SYNC_CONFIG_NOTE "Beim Tabwechsel bleibt die andere Seite unverändert."
+    IDS_SYNC_MARKER_NUMBER "Zeichen %u"
+END
+
+// Synchronization choices and explanations
+STRINGTABLE
+BEGIN
+    IDS_SYNC_AUTOMATIC "Automatisch"
+    IDS_SYNC_REASON_LOCAL "Der Ordnerbaum unterstützt nur lokale Ordner."
+    IDS_SYNC_REASON_INTERACTION "Aktivieren Sie diesen Tab und versuchen Sie es erneut, um Anbieterdialoge zuzulassen."
+    IDS_SYNC_REASON_UNAVAILABLE "Der angeforderte Ordner ist derzeit nicht verfügbar."
+    IDS_SYNC_REASON_REJECTED "Der angeforderte Ort konnte nicht exakt geöffnet werden."
+    IDS_SYNC_ALIGN_NOTE "Dieser Tab folgt dem Ordner des gewählten Tabs."
+    IDS_SYNC_REPLACE_NOTE "Ersetzt bestehende Synchronisierungsverbindungen."
+    IDS_SYNC_REASON_TREES "Zwei Ordnerbäume können nicht synchronisiert werden."
+END
+
+// Folder tree sorting
+STRINGTABLE
+BEGIN
+    IDS_TREE_SORT_MODIFIED "Geändert"
+    IDS_TREE_SORT_DATE "Änderungsdatum"
+    IDS_TREE_SORT_AZ "A bis Z"
+    IDS_TREE_SORT_ZA "Z bis A"
+    IDS_TREE_SORT_OLDEST "Älteste zuerst"
+    IDS_TREE_SORT_NEWEST "Neueste zuerst"
+    IDS_TREE_SORT_SIZE "Größe (im Ordnerbaum nicht verfügbar)"
+    IDS_TREE_SORT_HINT "Ordner sortieren: %ls, %ls"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TREE_SEARCH_FINISH "Eingabe beenden"
+    IDS_TREE_SEARCH_PREVIOUS "Vorheriger passender Eintrag"
+    IDS_TREE_SEARCH_NEXT "Nächster passender Eintrag"
+    IDS_TREE_SEARCH_FIRST "Erster passender Eintrag"
+    IDS_TREE_SEARCH_LAST "Letzter passender Eintrag"
+    IDS_TREE_SEARCH_PAGEUP "Vorherige Seite mit Treffern"
+    IDS_TREE_SEARCH_PAGEDOWN "Nächste Seite mit Treffern"
+    IDS_TREE_SEARCH_ERASE "Letztes Suchzeichen löschen"
+    IDS_TREE_SEARCH_LEFT "Passenden Namen verkürzen"
+    IDS_TREE_SEARCH_COMPLETE "Nächstes Namenszeichen ergänzen"
+    IDS_TREE_ACTION_EXPAND "Ordner erweitern oder ersten Unterordner wählen"
+    IDS_TREE_ACTION_COLLAPSE "Ordner reduzieren oder übergeordneten wählen"
+    IDS_TREE_TYPING_STATUS "Eingabe: %s"
+    IDS_TREE_TYPING_EXIT "Nach Ende der Eingabe"
+    IDS_TREE_TYPING_LIVE "Beim Wechsel des passenden Ordners"
+    IDS_TREE_TYPING_FOLLOW "Bei der Eingabe folgt die verknüpfte Dateiansicht:"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_SYNC_FAILED_TITLE "%s — nicht verfügbar"
+    IDS_SYNC_FAILED_HEADING "%s kann nicht geöffnet werden"
+    IDS_SYNC_RETURN_FOLDER "Zurück zu %s"
+    IDS_SYNC_RETURN "Zum vorherigen Ordner zurückkehren"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_COMPARE_REQUIRES_FILES "Erfordert zwei Dateifenster"
+    IDS_FOLDER_CONTEXT_MENU "Kontextmenü des Ordners"
+    IDS_FOLDER_AS_OTHER "Zum Ordner des anderen Fensters wechseln"
+    IDS_FOLDER_DOCUMENTS "Zu den Dokumenten wechseln"
+    IDS_FOLDER_NETWORK "Zum Netzwerk wechseln"
+    IDS_FOLDER_HOTPATH_GO "Zum Favoriten wechseln"
+    IDS_FOLDER_HOTPATH_OTHER "Zum Favoriten im anderen Fenster wechseln"
+    IDS_FOLDER_HOTPATH_SET "Aktuellen Ordner als Favorit zuweisen"
+    IDS_FOLDER_HOTPATH_FREE "Aktuellen Ordner dem ersten freien Favoriten zuweisen"
+    IDS_FOLDER_DRIVE "Zum Laufwerk wechseln"
+    IDS_FOLDER_INSERT_NAME "Namen des fokussierten Eintrags in die Befehlszeile einfügen"
+    IDS_FOLDER_INSERT_SHORT_NAME "Kurznamen des fokussierten Eintrags in die Befehlszeile einfügen"
+    IDS_FOLDER_INSERT_LEFT "Pfad des linken Fensters in die Befehlszeile einfügen"
+    IDS_FOLDER_INSERT_RIGHT "Pfad des rechten Fensters in die Befehlszeile einfügen"
+    IDS_FOLDER_INSERT_PATH "Pfad des aktiven Fensters in die Befehlszeile einfügen"
+    IDS_FOLDER_INSERT_LEFT_SHORT "Kurzpfad des linken Fensters in die Befehlszeile einfügen"
+    IDS_FOLDER_INSERT_RIGHT_SHORT "Kurzpfad des rechten Fensters in die Befehlszeile einfügen"
+    IDS_FOLDER_INSERT_PATH_SHORT "Kurzpfad des aktiven Fensters in die Befehlszeile einfügen"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_FOLDER_BROWSING "Navigation"
+    IDS_FOLDER_TYPING "Texteingabe"
+    IDS_FOLDER_ENTER "Ordner oder Archiv betreten"
 END
 
 STRINGTABLE

@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "precomp.h"
+#include "foldertree.h"
+#include "command_actions_native.h"
 #include "common/ApplicationAppearance.h"
+#include "common/DialogFont.h"
 #include "supporter/Win32SupporterUi.h"
 #include "ui/UnicodeHistoryUtils.h" // ShouldUseWidePair
 #include "common/IRegistry.h" // wide hot-path persistence
@@ -507,6 +510,8 @@ BOOL CMainWindow::IsGood()
 
 CMainWindow::~CMainWindow()
 {
+    FolderTrees.reset();
+    NamedActions.reset();
     HANDLES(DeleteCriticalSection(&DispachChangeNotifCS));
     if (FileHistory != NULL)
         delete FileHistory;
@@ -530,6 +535,13 @@ CMainWindow::~CMainWindow()
     if (ToolTip != NULL)
         delete ToolTip;
     MainWindow = NULL;
+}
+
+void CMainWindow::OnPluginsStateChanged()
+{
+    PluginsStatesChanged = TRUE;
+    if (NamedActions)
+        NamedActions->PluginMenusChanged();
 }
 
 void CMainWindow::ClearHistory()
@@ -1378,23 +1390,21 @@ BOOL GetSystemGUIFont(LOGFONT* lf)
 {
     if (!SystemParametersInfo(SPI_GETICONTITLELOGFONT, sizeof(LOGFONT), lf, 0))
     {
-        // if SystemParametersInfo fails unexpectedly, use a fallback
-        NONCLIENTMETRICS ncm;
-        ncm.cbSize = sizeof(ncm);
-        SystemParametersInfo(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0);
-        *lf = ncm.lfMessageFont;
+        *lf = Sally::Appearance::SystemDialogFont(0);
         lf->lfWeight = FW_NORMAL;
     }
+    *lf = Sally::Appearance::LocalizedDialogFont(*lf, LanguageID);
     return TRUE;
 }
 
 // tooltip font
 BOOL GetSystemTooltipFont(LOGFONT* lf)
 {
-    NONCLIENTMETRICS ncm;
+    NONCLIENTMETRICS ncm{};
     ncm.cbSize = sizeof(ncm);
-    SystemParametersInfo(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0);
-    *lf = ncm.lfStatusFont;
+    *lf = SystemParametersInfo(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0) ?
+        ncm.lfStatusFont : Sally::Appearance::SystemDialogFont(0);
+    *lf = Sally::Appearance::LocalizedDialogFont(*lf, LanguageID);
     return TRUE;
 }
 
@@ -1721,6 +1731,14 @@ Sally::UserMenuConditions::Context CMainWindow::GetUserMenuContext()
     }
     else
         context.Panel = panel->Is(ptZIPArchive) ? PanelKind::Archive : PanelKind::PluginFS;
+    if (panel->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree && FolderTrees)
+    {
+        const auto path = FolderTrees->ActionFolderPath(panel);
+        context.Focus = FocusKind::Folder;
+        context.FocusName = path == sally::tree::Root(path) ? path : path.substr(path.find_last_of(L'\\') + 1);
+        context.Path = path;
+        return context;
+    }
     const int caret = panel->GetCaretIndex();
     if (caret >= 0 && caret < panel->Dirs->Count + panel->Files->Count)
     {
@@ -1844,6 +1862,11 @@ std::wstring CMainWindow::GetFormatedPathForTitle()
     CFilesWindow* panel = GetActivePanel();
     if (panel == NULL)
         return L"";
+    if (FolderTrees)
+    {
+        const auto failed = FolderTrees->ErrorTitle(panel);
+        if (!failed.empty()) return failed;
+    }
     if (panel->Is(ptPluginFS) &&
         !panel->GetPluginFS()->IsServiceSupported(FS_SERVICE_GETPATHFORMAINWNDTITLE))
     {
@@ -2069,16 +2092,16 @@ void CMainWindow::SetWindowIcon()
         AddTrayIcon(TRUE);
 }
 
-// btbsCount == empty toolbar
+// Ctrl+Alt rows show effective user assignments; btbsCount is an empty toolbar
 CBottomTBStateEnum VirtKeyStateTable[2][2][2] =
     {
         {
             {btbsNormal, btbsCtrl},
-            {btbsAlt, btbsCount},
+            {btbsAlt, btbsCtrlAlt},
         },
         {
             {btbsShift, btbsCtrlShift},
-            {btbsAltShift, btbsCount},
+            {btbsAltShift, btbsCtrlAltShift},
         }};
 
 void CMainWindow::UpdateBottomToolBar()
@@ -2096,7 +2119,8 @@ void CMainWindow::UpdateBottomToolBar()
         if (MenuBar != NULL && MenuBar->IsInMenuLoop())
             newState = btbsMenu;
         else
-            newState = VirtKeyStateTable[shiftPressed][altPressed][ctrlPressed];
+            newState = ctrlPressed && (GetKeyState(VK_RMENU) & 0x8000) ? btbsCount :
+                VirtKeyStateTable[shiftPressed][altPressed][ctrlPressed];
     }
     else
         newState = btbsNormal;
@@ -2629,7 +2653,8 @@ MENU_TEMPLATE_ITEM InfoLineMenu[] =
         }
         if (cm != 0)
         {
-            PostMessage(HWindow, WM_COMMAND, MAKEWPARAM(cm, 0), 0);
+            if (!sally::commands::PostMainActionCommand(HWindow, cm))
+                PostMessage(HWindow, WM_COMMAND, MAKEWPARAM(cm, 0), 0);
             return;
         }
         if (cmd == 7)
@@ -2783,7 +2808,8 @@ MENU_TEMPLATE_ITEM InfoLineMenu[] =
 
         if (cm != 0)
         {
-            PostMessage(HWindow, WM_COMMAND, MAKEWPARAM(cm, 0), 0);
+            if (!sally::commands::PostMainActionCommand(HWindow, cm))
+                PostMessage(HWindow, WM_COMMAND, MAKEWPARAM(cm, 0), 0);
             return;
         }
     }
@@ -2818,8 +2844,8 @@ void CMainWindow_RefreshCommandStates(CMainWindow* obj)
     BOOL targetArchive = FALSE;                      // is the other panel an archive?
     BOOL archiveEdit = FALSE;                        // is the panel an editable archive?
     BOOL upDir = FALSE;                              // presence of ".."
-    BOOL leftUpDir = FALSE;                          // presence of ".."
-    BOOL rightUpDir = FALSE;                         // presence of ".."
+    BOOL leftUpDir = FALSE;                          // parent navigation available
+    BOOL rightUpDir = FALSE;                         // parent navigation available
     BOOL rootDir = FALSE;                            // TRUE = we are not yet at root
     BOOL leftRootDir = FALSE;                        // TRUE = we are not yet at root
     BOOL rightRootDir = FALSE;                       // TRUE = we are not yet at root
@@ -2893,10 +2919,10 @@ void CMainWindow_RefreshCommandStates(CMainWindow* obj)
 
         upDir = (activePanel->Dirs->Count != 0 &&
                  wcscmp(activePanel->Dirs->At(0).Name, L"..") == 0);
-        leftUpDir = (obj->LeftPanel->Dirs->Count != 0 &&
-                     wcscmp(obj->LeftPanel->Dirs->At(0).Name, L"..") == 0);
-        rightUpDir = (obj->RightPanel->Dirs->Count != 0 &&
-                      wcscmp(obj->RightPanel->Dirs->At(0).Name, L"..") == 0);
+        // Navigation capability is independent of the visible ".." row in
+        // Files companions. Keep upDir above as row presence for item counts.
+        leftUpDir = obj->LeftPanel->CanNavigateToParent();
+        rightUpDir = obj->RightPanel->CanNavigateToParent();
         if (!leftUpDir)
             leftRootDir = FALSE; // we are already at root (no up-dir exists)
         else
@@ -2987,9 +3013,36 @@ void CMainWindow_RefreshCommandStates(CMainWindow* obj)
         }
     }
 
+    if (activePanel && activePanel->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree)
+    {
+        files = file = subDir = containsFile = containsDir = existPrevSel = existNextSel = FALSE;
+        selCount = unselCount = 0;
+    }
+
+    const bool treePresentation = activePanel->Tabs.ActiveTab().Role == sally::tabs::TabRole::Tree;
+    if (treePresentation && obj->FolderTrees)
+    {
+        const auto path = obj->FolderTrees->ActionFolderPath(activePanel);
+        files = subDir = containsDir = !path.empty();
+        file = containsFile = FALSE;
+        linkOnDisk = !path.empty() && (SalLPGetFileAttributes(path.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+        selCount = unselCount = 0;
+        existPrevSel = existNextSel = FALSE;
+    }
+
+    if (obj->FolderTrees && obj->FolderTrees->HasErrorView(activePanel))
+    {
+        files = file = subDir = containsFile = containsDir = existPrevSel = existNextSel = linkOnDisk = FALSE;
+        onDisk = archive = archiveEdit = validPluginFS = FALSE;
+        pasteFiles = pasteLinks = pasteSimpleFiles = pasteFilesToArcOrFS = FALSE;
+        selCount = unselCount = 0;
+    }
+
+    const bool treeRoot = treePresentation && obj->FolderTrees &&
+        obj->FolderTrees->ActionFolderPath(activePanel) == sally::tree::Root(obj->FolderTrees->ActionFolderPath(activePanel));
     // transfer results to global variables
     // if any of them changes, obj->IdleStatesChanged variable will be set
-    obj->CheckAndSet(&EnablerUpDir, upDir);
+    obj->CheckAndSet(&EnablerUpDir, rootDir);
     obj->CheckAndSet(&EnablerRootDir, rootDir);
     obj->CheckAndSet(&EnablerForward, hasForward);
     obj->CheckAndSet(&EnablerBackward, hasBackward);
@@ -2997,15 +3050,19 @@ void CMainWindow_RefreshCommandStates(CMainWindow* obj)
     obj->CheckAndSet(&EnablerFileOnDisk, file && onDisk);
     obj->CheckAndSet(&EnablerFileOrDirLinkOnDisk, (file || linkOnDisk) && onDisk);
     obj->CheckAndSet(&EnablerFileOnDiskOrArchive, file && (onDisk || archive));
-    obj->CheckAndSet(&EnablerFilesOnDisk, onDisk && files);
-    obj->CheckAndSet(&EnablerFilesOnDiskOrArchive, (onDisk || archive) && files);
+    obj->CheckAndSet(&EnablerFilesOnDisk, !treeRoot && onDisk && files);
+    obj->CheckAndSet(&EnablerFilesOnDiskOrArchive, !treeRoot && (onDisk || archive) && files);
     obj->CheckAndSet(&EnablerOccupiedSpace, (onDisk || archive && (activePanel->ValidFileData & VALID_DATA_SIZE)) && files);
-    obj->CheckAndSet(&EnablerFilesOnDiskCompress, onDisk && compress && files);
-    obj->CheckAndSet(&EnablerFilesOnDiskEncrypt, onDisk && encrypt && files);
+    obj->CheckAndSet(&EnablerFilesOnDiskCompress, !treeRoot && onDisk && compress && files);
+    obj->CheckAndSet(&EnablerFilesOnDiskEncrypt, !treeRoot && onDisk && encrypt && files);
     obj->CheckAndSet(&EnablerFileDir, (file || subDir));
     obj->CheckAndSet(&EnablerFileDirANDSelected, (file || subDir) && selCount > 0);
     obj->CheckAndSet(&EnablerOnDisk, onDisk);
-    obj->CheckAndSet(&EnablerCalcDirSizes, (onDisk || archive && (activePanel->ValidFileData & VALID_DATA_SIZE)));
+    obj->CheckAndSet(&EnablerCompareDirectories,
+        obj->LeftPanel->Tabs.ActiveTab().Role != sally::tabs::TabRole::Tree &&
+        obj->RightPanel->Tabs.ActiveTab().Role != sally::tabs::TabRole::Tree &&
+        !(obj->FolderTrees && (obj->FolderTrees->HasErrorView(obj->LeftPanel) || obj->FolderTrees->HasErrorView(obj->RightPanel))));
+    obj->CheckAndSet(&EnablerCalcDirSizes, !treePresentation && (onDisk || archive && (activePanel->ValidFileData & VALID_DATA_SIZE)));
     obj->CheckAndSet(&EnablerPasteFiles, pasteFiles);                   // store clipboard state for the next call to RefreshCommandStates()
     obj->CheckAndSet(&EnablerPastePath, pastePath);                     // store clipboard state for the next call to RefreshCommandStates()
     obj->CheckAndSet(&EnablerPasteLinks, pasteLinks);                   // store clipboard state for the next call to RefreshCommandStates()
@@ -3035,7 +3092,7 @@ void CMainWindow_RefreshCommandStates(CMainWindow* obj)
     obj->CheckAndSet(&EnablerCustomizeRightView, customizeRightView);
     obj->CheckAndSet(&EnablerDriveInfo, (onDisk || archive ||
                                          validPluginFS && activePanel->GetPluginFS()->IsServiceSupported(FS_SERVICE_SHOWINFO)));
-    obj->CheckAndSet(&EnablerQuickRename, (file || subDir) &&
+    obj->CheckAndSet(&EnablerQuickRename, !treeRoot && (file || subDir) &&
                                               (onDisk ||
                                                validPluginFS && activePanel->GetPluginFS()->IsServiceSupported(FS_SERVICE_QUICKRENAME)));
     obj->CheckAndSet(&EnablerCreateDir, (onDisk ||
@@ -3043,16 +3100,16 @@ void CMainWindow_RefreshCommandStates(CMainWindow* obj)
     obj->CheckAndSet(&EnablerViewFile, file &&
                                            (onDisk || archive ||
                                             validPluginFS && activePanel->GetPluginFS()->IsServiceSupported(FS_SERVICE_VIEWFILE)));
-    obj->CheckAndSet(&EnablerFilesDelete, files &&
+    obj->CheckAndSet(&EnablerFilesDelete, !treeRoot && files &&
                                               (onDisk || archiveEdit ||
                                                validPluginFS && activePanel->GetPluginFS()->IsServiceSupported(FS_SERVICE_DELETE)));
-    obj->CheckAndSet(&EnablerFilesCopy, files &&
+    obj->CheckAndSet(&EnablerFilesCopy, !treeRoot && files &&
                                             (onDisk || archive ||
                                              validPluginFS && activePanel->GetPluginFS()->IsServiceSupported(FS_SERVICE_COPYFROMFS)));
-    obj->CheckAndSet(&EnablerFilesMove, files &&
+    obj->CheckAndSet(&EnablerFilesMove, !treeRoot && files &&
                                             (onDisk ||
                                              validPluginFS && activePanel->GetPluginFS()->IsServiceSupported(FS_SERVICE_MOVEFROMFS)));
-    obj->CheckAndSet(&EnablerChangeAttrs, files &&
+    obj->CheckAndSet(&EnablerChangeAttrs, !treeRoot && files &&
                                               (onDisk ||
                                                validPluginFS && activePanel->GetPluginFS()->IsServiceSupported(FS_SERVICE_CHANGEATTRS)));
     obj->CheckAndSet(&EnablerShowProperties, files &&
@@ -3292,6 +3349,9 @@ void CMainWindow::OnColorsChanged(BOOL reloadUMIcons)
         }
         UMToolBar->CreateButtons(); // group icon handle changed
     }
+    // Find owns independent icon copies. Revoke old snapshots immediately,
+    // including group-only updates and a failed background reader startup.
+    MarkUserMenuChanged();
 
     // hot path bar
     if (HPToolBar != NULL)

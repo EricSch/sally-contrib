@@ -1111,6 +1111,7 @@ struct CWorkerData
 struct CWorkerState
 {
     BOOL RenameAllConflicts; // numbered incoming names, for this operation only
+    bool HadOmissions = false;
     BOOL OverwriteAll; // keeps the state of automatic overwriting of the target with the source
     BOOL OverwriteHiddenAll;
     BOOL DeleteHiddenAll;
@@ -2474,18 +2475,18 @@ COPY_ADS_AGAIN:
 
                                     while (1)
                                     {
-                                        const FileResult writeIoResult =
-                                            GetWorkerFileSystem()->WriteToHandle(
-                                                out, buffer, read, &written);
-                                        if (writeIoResult.success && read == written)
-                                            break;
-                                        pendingWriteError = writeIoResult.success ?
-                                                                ERROR_DISK_FULL : writeIoResult.errorCode;
+                                        {
+                                            const FileResult writeIoResult =
+                                                GetWorkerFileSystem()->WriteToHandle(
+                                                    out, buffer, read, &written);
+                                            if (writeIoResult.success && read == written)
+                                                break;
+                                            pendingWriteError = writeIoResult.success ? ERROR_DISK_FULL : writeIoResult.errorCode;
+                                        }
 
                                     WRITE_ERROR_ADS:
 
-                                        DWORD err = pendingWriteError != ERROR_SUCCESS ?
-                                                        pendingWriteError : GetLastError();
+                                        DWORD err = pendingWriteError != ERROR_SUCCESS ? pendingWriteError : GetLastError();
                                         pendingWriteError = ERROR_SUCCESS;
 
                                         observer.WaitIfSuspended(); // if we should be in suspend mode, wait ...
@@ -2748,8 +2749,10 @@ COPY_ADS_AGAIN:
                             case IDB_IGNOREALL:
                                 workerState.IgnoreAllADSOpenOutErr = TRUE; // break is intentionally omitted here
                             case IDB_IGNORE:
+                            workerState.HadOmissions = true;
                             {
                             IGNORE_OPENOUTADS:
+                            workerState.HadOmissions = true;
 
                                 (void)CloseWorkerTrackedFile(in);
                                 operDone += fileSize;
@@ -2865,8 +2868,10 @@ COPY_ADS_AGAIN:
             case IDB_IGNOREALL:
                 workerState.IgnoreAllADSReadErr = TRUE; // break is intentionally omitted here
             case IDB_IGNORE:
+            workerState.HadOmissions = true;
             {
             IGNORE_ADS:
+            workerState.HadOmissions = true;
 
                 script->SetTFSandProgressSize(finalTransferredFileSize, totalDone + operTotal);
 
@@ -3168,19 +3173,19 @@ void DoCopyFileLoopOrig(HANDLE& in, HANDLE& out, void* buffer, int& limitBufferS
 
             while (1)
             {
-                const FileResult writeIoResult = GetWorkerFileSystem()->WriteToHandle(
-                    out, buffer, read, &written);
-                if (writeIoResult.success && read == written)
                 {
-                    break;
+                    const FileResult writeIoResult = GetWorkerFileSystem()->WriteToHandle(
+                        out, buffer, read, &written);
+                    if (writeIoResult.success && read == written)
+                    {
+                        break;
+                    }
+                    pendingWriteError = writeIoResult.success ? ERROR_DISK_FULL : writeIoResult.errorCode;
                 }
-                pendingWriteError = writeIoResult.success ?
-                                        ERROR_DISK_FULL : writeIoResult.errorCode;
 
             WRITE_ERROR:
 
-                DWORD err = pendingWriteError != ERROR_SUCCESS ?
-                                pendingWriteError : GetLastError();
+                DWORD err = pendingWriteError != ERROR_SUCCESS ? pendingWriteError : GetLastError();
                 pendingWriteError = ERROR_SUCCESS;
 
                 observer.WaitIfSuspended(); // if we should be in suspend mode, wait ...
@@ -4881,8 +4886,10 @@ COPY_AGAIN:
                         case IDB_IGNOREALL:
                             workerState.IgnoreAllGetFileTimeErr = TRUE; // the break; is intentionally missing here
                         case IDB_IGNORE:
+                        workerState.HadOmissions = true;
                         {
                         IGNORE_GETFILETIME:
+                        workerState.HadOmissions = true;
 
                             ignoreGetFileTimeErr = TRUE;
                             break;
@@ -4966,8 +4973,10 @@ COPY_AGAIN:
                                 case IDB_IGNOREALL:
                                     workerState.IgnoreAllSetFileTimeErr = TRUE; // the break; is intentionally missing here
                                 case IDB_IGNORE:
+                                workerState.HadOmissions = true;
                                 {
                                 IGNORE_SETFILETIME:
+                                workerState.HadOmissions = true;
 
                                     ignoreSetFileTimeErr = TRUE;
                                     break;
@@ -5046,6 +5055,7 @@ COPY_AGAIN:
                             case IDB_IGNOREALL:
                                 workerState.IgnoreAllSetAttrsErr = TRUE; // break is intentional here; nothing is missing
                             case IDB_IGNORE:
+                                workerState.HadOmissions = true;
                                 break;
 
                             case IDCANCEL:
@@ -5083,6 +5093,7 @@ COPY_AGAIN:
                             case IDB_IGNOREALL:
                                 workerState.IgnoreAllCopyPermErr = TRUE; // the break; is intentionally missing here
                             case IDB_IGNORE:
+                                workerState.HadOmissions = true;
                                 break;
 
                             case IDCANCEL:
@@ -5618,6 +5629,7 @@ BOOL DoMoveFile(COperation* op, IWorkerObserver& observer, void* buffer,
                 case IDB_IGNOREALL:
                     workerState.IgnoreAllCopyPermErr = TRUE; // the break; is intentionally missing here
                 case IDB_IGNORE:
+                    workerState.HadOmissions = true;
                     break;
 
                 case IDCANCEL:
@@ -5662,6 +5674,7 @@ BOOL DoMoveFile(COperation* op, IWorkerObserver& observer, void* buffer,
                         case IDB_IGNOREALL:
                             workerState.IgnoreAllSetAttrsErr = TRUE; // the break; is intentionally missing here
                         case IDB_IGNORE:
+                            workerState.HadOmissions = true;
                             break;
 
                         case IDCANCEL:
@@ -5697,6 +5710,7 @@ BOOL DoMoveFile(COperation* op, IWorkerObserver& observer, void* buffer,
                         case IDB_IGNOREALL:
                             workerState.IgnoreAllCopyPermErr = TRUE; // the break; is intentionally missing here
                         case IDB_IGNORE:
+                            workerState.HadOmissions = true;
                             break;
 
                         case IDCANCEL:
@@ -6390,6 +6404,7 @@ BOOL DoCopyDirTime(IWorkerObserver& observer, FILETIME* modified, CWorkerState& 
         case IDB_IGNOREALL:
             workerState.IgnoreAllCopyDirTimeErr = TRUE; // break intentionally omitted here
         case IDB_IGNORE:
+            workerState.HadOmissions = true;
             break;
 
         case IDCANCEL:
@@ -6575,6 +6590,7 @@ BOOL DoCreateDir(IWorkerObserver& observer, DWORD attr,
                         case IDB_IGNOREALL:
                             workerState.IgnoreAllSetAttrsErr = TRUE; // break intentionally omitted here
                         case IDB_IGNORE:
+                            workerState.HadOmissions = true;
                             break;
 
                         case IDCANCEL:
@@ -6611,6 +6627,7 @@ BOOL DoCreateDir(IWorkerObserver& observer, DWORD attr,
                         case IDB_IGNOREALL:
                             workerState.IgnoreAllCopyPermErr = TRUE; // break intentionally omitted here
                         case IDB_IGNORE:
+                            workerState.HadOmissions = true;
                             break;
 
                         case IDCANCEL:
@@ -7205,14 +7222,16 @@ CONVERT_AGAIN:
                                 // write the data to the temp file
                                 while (1)
                                 {
-                                    const FileResult writeIoResult =
-                                        GetWorkerFileSystem()->WriteToHandle(
-                                            hTarget, targetBuffer,
-                                            (DWORD)(targetIterator - targetBuffer), &written);
-                                    if (writeIoResult.success &&
-                                        targetIterator - targetBuffer == (int)written)
-                                        break;
-                                    pendingWriteError = writeIoResult.success ? ERROR_DISK_FULL : writeIoResult.errorCode;
+                                    {
+                                        const FileResult writeIoResult =
+                                            GetWorkerFileSystem()->WriteToHandle(
+                                                hTarget, targetBuffer,
+                                                (DWORD)(targetIterator - targetBuffer), &written);
+                                        if (writeIoResult.success &&
+                                            targetIterator - targetBuffer == (int)written)
+                                            break;
+                                        pendingWriteError = writeIoResult.success ? ERROR_DISK_FULL : writeIoResult.errorCode;
+                                    }
 
                                 WRITE_ERROR_CONVERT:
 
@@ -7637,6 +7656,7 @@ unsigned ThreadWorkerBody(void* parameter)
     BOOL novellRenamePatch = FALSE; // TRUE when the read-only attribute must be cleared before MoveFile (required on Novell)
     char* tgtBuffer = NULL;         // conversion buffer for ocConvert
     CAsyncCopyParams* asyncPar = NULL;
+    bool destinationLoopFinished = false;
     if (buffer != NULL)
     {
         // operation label strings are loaded in workerState.Init()
@@ -7956,6 +7976,7 @@ unsigned ThreadWorkerBody(void* parameter)
                 TRACE_E("ThreadWorkerBody(): operation done: progressSize != script->TotalSize (" << progressSize.Value << " != " << script->TotalSize.Value << ")");
             }
         }
+        destinationLoopFinished = i == script->Count;
     }
     if (asyncPar != NULL)
         delete asyncPar;
@@ -7963,6 +7984,7 @@ unsigned ThreadWorkerBody(void* parameter)
         free(tgtBuffer);
     if (bufferIsAllocated)
         free(buffer);
+    script->FinishDestination(destinationLoopFinished, Error || workerState.HadOmissions, observer.IsCancelled());
     observer.SetError(Error != FALSE);  // if this was triggered by Cancel, make that obvious ...
     observer.NotifyDone();              // we're done ...
     WaitForSingleObject(wContinue, INFINITE);       // we need to stop the main thread
@@ -8271,6 +8293,7 @@ BOOL RunWorkerDirect(COperations* script, IWorkerObserver& observer,
         free(buffer);
 
     BOOL success = !Error && !observer.IsCancelled();
+    script->FinishDestination(i == script->Count, Error || workerState.HadOmissions, observer.IsCancelled());
     observer.SetError(Error != FALSE);
     observer.NotifyDone();
     return success;

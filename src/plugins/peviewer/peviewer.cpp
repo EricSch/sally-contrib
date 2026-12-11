@@ -14,6 +14,13 @@
 #include "pefile.h"
 #include "cfgdlg.h"
 #include "cfg.h"
+#include "command_actions.h"
+
+extern "C" SallyActionStatusV1 SALLY_ACTION_CALL SallyPluginConnectActionsV1(
+    const SallyActionHostV1* host, std::uint64_t connection, SallyActionPluginV1* plugin)
+{
+    return sally::plugin_actions::Connect(host, connection, plugin);
+}
 #include "unicode/helpers.h"
 
 // Plugin interface object; its methods are called from Salamander.

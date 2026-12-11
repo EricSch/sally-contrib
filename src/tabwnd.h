@@ -17,8 +17,9 @@ class CMainWindow;
 //
 // A panel's tab strip, above its directory line: one tab per saved panel state, the active
 // one in the directory line's colours. Click activates a tab, middle-click or the hover cross
-// closes it, double-click on empty space opens a new one, the wheel cycles, right-click opens the
-// tab menu, and the button at the right lists all tabs in this panel.
+// closes it, the + at the right or a double-click on empty space opens a new one, the wheel
+// cycles, right-click opens the tab menu, and the button next to the + lists all panel tabs.
+// At the tab limit the + is disabled and its tooltip says why.
 //
 
 class CTabWindow : public CWindow
@@ -33,6 +34,8 @@ public:
     void DestroyWindow();
     int GetNeededHeight();
     void Repaint();
+    void OpenSynchronizationMenu(bool markers = false);
+    RECT TreeSortBounds(); // active Tree badge, in strip client coordinates
 
     // The strip's own window class, so tools and scripts that look for the directory line or
     // status line (CWINDOW_CLASSNAME2 children of a panel) do not mistake the strip for one.
@@ -49,8 +52,10 @@ public:
 protected:
     sally::tabs::StripLayout Layout;
     std::size_t HotIndex;  // the tab under the mouse, npos for none
+    BOOL HotMenu = FALSE; // proposed shared tab menu button
     BOOL HotClose;         // the mouse is on the hot tab's close cross
     BOOL HotTabList;       // the mouse is on the tab list button
+    BOOL HotNewTab;        // the mouse is on the + button
     BOOL TrackingLeave;    // TrackMouseEvent(TME_LEAVE) is pending
     DWORD LastEmptyClick;  // time of the last click on empty strip space (double-click detection)
     POINT LastEmptyPoint;
@@ -67,14 +72,18 @@ protected:
 
     virtual LRESULT WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam);
 
+    std::wstring PresentationTitle(std::size_t index) const;
+    std::wstring PresentationPath(std::size_t index) const;
     void Paint(HDC hDC);
     void Measure(HDC hDC, int width);
     RECT CloseRect(std::size_t index);
-    void ShowTabMenu(std::size_t index, POINT screen);
+    RECT MenuRect(std::size_t index);
+    RECT SortRect(std::size_t index);
+    void PaintSortBadge(HDC dc, RECT bounds, std::size_t index, BOOL focused = FALSE);
+    void ShowTabMenu(std::size_t index, POINT screen, unsigned mode = 0);
     void ShowTabList();
 };
 
 // The Total Commander key profile (Configuration.TabKeysTotalCommander): Ctrl+T and Ctrl+W open
 // and close the active panel's tabs (Ctrl+Tab and Ctrl+Shift+Tab switch tabs in every profile).
 // Returns TRUE when it handled 'msg'.
-BOOL TranslateTabKeyProfile(CMainWindow* mainWindow, const MSG& msg);

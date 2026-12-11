@@ -115,6 +115,26 @@ BEGIN
     DEFPUSHBUTTON   "Bezárás",IDOK,242,178,60,16
 END
 
+IDD_TAB_COLOR DIALOGEX 0, 0, 230, 128
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Lap színe"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    CONTROL         "&Világos mód",IDC_TAB_COLOR_LIGHT,"Button",BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP,8,7,104,10
+    CONTROL         "&Sötét mód",IDC_TAB_COLOR_DARK,"Button",BS_AUTORADIOBUTTON,118,7,104,10
+    CONTROL         "Piros",IDC_TAB_COLOR_RED,"Button",BS_OWNERDRAW | WS_TABSTOP | WS_GROUP,8,22,51,30
+    CONTROL         "Narancs",IDC_TAB_COLOR_ORANGE,"Button",BS_OWNERDRAW | WS_TABSTOP,63,22,51,30
+    CONTROL         "Borostyán",IDC_TAB_COLOR_AMBER,"Button",BS_OWNERDRAW | WS_TABSTOP,118,22,51,30
+    CONTROL         "Zöld",IDC_TAB_COLOR_GREEN,"Button",BS_OWNERDRAW | WS_TABSTOP,173,22,51,30
+    CONTROL         "Kékeszöld",IDC_TAB_COLOR_TEAL,"Button",BS_OWNERDRAW | WS_TABSTOP,8,56,51,30
+    CONTROL         "Kék",IDC_TAB_COLOR_BLUE,"Button",BS_OWNERDRAW | WS_TABSTOP,63,56,51,30
+    CONTROL         "Lila",IDC_TAB_COLOR_PURPLE,"Button",BS_OWNERDRAW | WS_TABSTOP,118,56,51,30
+    CONTROL         "Rózsaszín",IDC_TAB_COLOR_PINK,"Button",BS_OWNERDRAW | WS_TABSTOP,173,56,51,30
+    CONTROL         "Alapértelmezett",IDC_TAB_COLOR_DEFAULT,"Button",BS_OWNERDRAW | WS_TABSTOP,8,90,106,30
+    PUSHBUTTON      "Mégse",IDCANCEL,174,106,48,14,WS_GROUP
+END
+
+
 IDD_CFGPAGE_REGIONAL DIALOGEX 65, 18, 299, 231
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CAPTION
 CAPTION "Nyelv"
@@ -1205,7 +1225,8 @@ BEGIN
     LTEXT           "Válassza ki az egyes billentyűparancsokhoz tartozó parancsértelmezőt.",IDC_STATIC_1,2,4,264,8
     LTEXT           "A billentyűzet parancsok átfogó listája megtekinthető a",IDC_STATIC_2,2,17,196,8
     LTEXT           "súgóban",IDC_KEYBOARD_SHORTCUTS,198,17,30,8,WS_TABSTOP
-    LTEXT           "Megadhat billentyűzet parancsokat a plugin-oknak:\r  1. A Plugin menüben válassza a Plugin kezelőt\r  2. Válasszon plugin-t\r  3. Kattintson a Billentyűzet gombra",IDC_STATIC_3,2,31,282,32
+    PUSHBUTTON      "Parancsok &billentyűi...",IDC_ACTION_KEYBOARD,2,33,200,14
+    LTEXT           "Válasszon parancsot és hozzárendelést. Rögzítsen egy kombinációt, majd válassza a Hozzáadás vagy Csere lehetőséget. A felcserélés csak a kijelölt hozzárendeléseket érinti.",IDC_STATIC_3,2,51,282,24
     GROUPBOX        "Parancsértelmező",IDC_SHELL_GROUP,2,76,295,149
     LTEXT           "Alapértelmezett &parancsértelmező:",IDC_SHELL_DEFAULT_LABEL,10,91,115,8
     COMBOBOX        IDC_SHELL_DEFAULT,127,88,160,110,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -1384,7 +1405,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPT
 CAPTION "Átugrandó mappák listája"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "Kereséskor kihagyan&dó mappák:",IDC_FFI_NAMESLABEL,6,11,113,8
+    LTEXT           "Kereséskor kihagyan&dó mappák:",IDC_FFI_NAMESLABEL,6,11,302,8
     LISTBOX         IDC_FFI_NAMES,6,21,302,112,LBS_OWNERDRAWFIXED | LBS_DISABLENOSCROLL | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Gyökérkönyvtári elérési út megadásához (UNC vagy helyi) írjon egy ""\\""karaktert az elejére.",IDC_STATIC_1,6,136,302,8
     LTEXT           "A kijelölt elérési utak ki lesznek hagyva a keresések során.",IDC_STATIC_2,6,146,302,8
@@ -1396,10 +1417,10 @@ END
 
 IDD_FINDSETTINGS DIALOGEX 67, 38, 310, 216
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
-CAPTION "Beállítás kezelő"
+CAPTION "Beállításkezelő"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
 BEGIN
-    LTEXT           "Beállítási &nevek:",IDC_FFS_NAMESLABEL,7,11,60,8
+    LTEXT           "Beállítási &nevek:",IDC_FFS_NAMESLABEL,7,11,296,8
     LISTBOX         IDC_FFS_NAMES,7,21,296,92,LBS_OWNERDRAWFIXED | LBS_DISABLENOSCROLL | WS_VSCROLL | WS_TABSTOP
     LTEXT           "Nevű:",IDC_STATIC_1,7,116,41,8
     LTEXT           "",IDC_FFS_NAMED,49,116,255,8
@@ -1414,7 +1435,7 @@ BEGIN
     CONTROL         "Ezen beá&llítások betöltése, ha a Keresés ablak nyitva",IDC_FFS_AUTOLOAD,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,175,282,12
     CONTROL         "",IDC_STATIC_6,"Static",SS_ETCHEDHORZ | WS_GROUP,6,191,299,1
-    PUSHBUTTON      "Aktuális hozzá&adása",IDC_FFS_ADD,7,197,50,14
+    PUSHBUTTON      "Aktuális hozzá&adása",IDC_FFS_ADD,7,197,126,14
     PUSHBUTTON      "OK",IDOK,141,197,50,14
     PUSHBUTTON      "Mégse",IDCANCEL,197,197,50,14
     PUSHBUTTON      "Súgó",IDHELP,253,197,50,14
@@ -1759,7 +1780,7 @@ BEGIN
     LTEXT           "A &keresés alatt generált üzenetek:",IDC_STATIC_1,5,4,133,8
     CONTROL         "",IDC_FINDLOG_LIST,"SysListView32",LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_BORDER | WS_GROUP | WS_TABSTOP,5,14,374,180
     PUSHBUTTON      "&Fókusz",IDC_FINDLOG_FOCUS,5,201,50,14
-    PUSHBUTTON      "Átugr&ik...",IDC_FINDLOG_IGNORE,62,201,50,14
+    PUSHBUTTON      "K&ihagyás...",IDC_FINDLOG_IGNORE,62,201,50,14
     DEFPUSHBUTTON   "Bezárás",IDOK,272,201,50,14,WS_GROUP
     PUSHBUTTON      "Súgó",IDHELP,329,201,50,14
 END
@@ -1896,7 +1917,7 @@ BEGIN
     LTEXT           "elemek láthatóságát.",IDC_STATIC_8,175,181,69,8
 END
 
-IDD_CFGPAGE_PANELS DIALOGEX 64, 22, 299, 270
+IDD_CFGPAGE_PANELS DIALOGEX 64, 22, 299, 230
 STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CAPTION
 CAPTION "Panelek"
 FONT 8, "MS Shell Dlg", 400, 0, 0x1
@@ -1937,13 +1958,33 @@ BEGIN
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,10,202,186,12
     CONTROL         "Mint&ha a mappáknak kiterjesztése lenne (kiterjesztés látszik a Kit oszlopban)",IDC_SORTDIRSBYEXT,
                     "Button",BS_AUTOCHECKBOX | WS_TABSTOP,10,214,265,12
-    LTEXT           "Lapok",IDC_STATIC_10,1,232,22,8
-    CONTROL         "",IDC_STATIC_11,"Static",SS_ETCHEDHORZ | WS_GROUP,25,236,272,1
-    CONTROL         "Új lapok megnyitása a lapsáv &végén",IDC_TABSATEND,
-                    "Button",BS_AUTOCHECKBOX | WS_GROUP | WS_TABSTOP,10,242,282,12
-    CONTROL         "Total Commander-&billentyűk használata a lapokhoz (Ctrl+T, Ctrl+W)",IDC_TABKEYSTC,
-                    "Button",BS_AUTOCHECKBOX | WS_TABSTOP,10,254,285,12
 END
+
+IDD_CFGPAGE_TABS DIALOGEX 64, 22, 299, 296
+STYLE DS_SETFONT | DS_FIXEDSYS | DS_CONTROL | WS_CHILD | WS_CAPTION
+CAPTION "Lapok"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT "Általános",IDC_TABS_GENERAL,1,1,90,8
+    CONTROL "",IDC_TABS_GENERAL_LINE,"Static",SS_ETCHEDHORZ | WS_GROUP,94,5,203,1
+    CONTROL "Új lapok megnyitása a lapsáv &végén",IDC_TABSATEND,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_GROUP | WS_TABSTOP,10,12,282,22
+    LTEXT "Mappafa",IDC_TREE_GROUP,1,40,96,8
+    CONTROL "",IDC_TREE_LINE,"Static",SS_ETCHEDHORZ | WS_GROUP,100,44,197,1
+    CONTROL "Újonnan létrehozott mappák kijelölése a fában",IDC_TREE_SELECTNEW,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_GROUP | WS_TABSTOP,10,52,282,22
+    CONTROL "Mappák megjelenítése a &fához kapcsolt fájllapokon",IDC_TREE_REVEAL_ACTIVATE,"Button",BS_AUTOCHECKBOX | BS_MULTILINE | WS_TABSTOP,10,76,282,22
+    LTEXT "A lapváltás nem módosítja a másik oldalt.",IDC_TREE_REVEAL_SELECT,10,100,282,22
+    LTEXT "Gépelés közben a kapcsolt Fájlok nézet követése:",IDC_TREE_SEARCH_LABEL,10,123,282,10
+    COMBOBOX IDC_TREE_SEARCH_FOLLOW,10,136,282,60,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Céljavaslatok",IDC_DESTINATION_GROUP,1,168,180,8
+    CONTROL "",IDC_DESTINATION_LINE,"Static",SS_ETCHEDHORZ | WS_GROUP,184,172,113,1
+    LTEXT "Ha nincs látható, használható cél a túl&oldalon:",IDC_DESTINATION_LABEL,10,181,282,18
+    COMBOBOX IDC_DESTINATION_POLICY,10,202,282,90,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "",IDC_DESTINATION_NOTE,10,222,282,30
+    LTEXT "Célmappa: (&D)",IDC_FIXED_DESTINATION_LABEL,10,256,232,10
+    EDITTEXT IDE_FIXED_DESTINATION,10,268,232,14,ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON "Tallózás... (&R)",IDB_FIXED_DESTINATION,247,268,45,14
+END
+
 
 IDD_CANNOTSETATTRSINFO DIALOGEX 15, 33, 353, 89
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
@@ -3038,6 +3079,7 @@ STRINGTABLE
  IDS_TBTT_SORTBYEXT,           "Rendezés kiterjesztés szerint\tCtrl+F4"
  IDS_TBTT_SORTBYSIZE,          "Rendezés méret szerint\tCtrl+F6"
  IDS_TBTT_SORTBYDATE,          "Rendezés dátum szerint\tCtrl+F5"
+ IDS_TBTT_SORTBYATTR "Rendezés attribútumok szerint"
  IDS_TBTT_PARENTDIR,           "Szülőmappa\tBackspace"
  IDS_TBTT_ROOTDIR,             "Gyökérmappa\tShift+Backspace"
  IDS_TBTT_FILTER,              "Szűrő\tCtrl+F12"
@@ -3093,7 +3135,7 @@ STRINGTABLE
  IDS_TBTT_OPENFONTS,           "Betűtípusok megnyitása"
  IDS_TBTT_OPENMYDOC,           "Dokumentumok megnyitása"
 
- IDS_TBTT_SMARTMODE,           "Okos oszlop mód\tCtrl+N"
+ IDS_TBTT_SMARTMODE,           "Intelligens oszlopmód\tCtrl+N"
 
  IDS_TBTT_CONVERT,             "Konvertálás\tCtrl+K"
 
@@ -4286,6 +4328,7 @@ BEGIN
  IDS_TAB_LIMIT, "Egy panelen legfeljebb %d lap lehet."
  IDS_MENU_TAB_RENAME, "Lap át&nevezése..."
  IDS_MENU_TAB_LOCK, "Lap &zárolása"
+ IDS_MENU_TAB_COLOR, "La&p színe..."
  IDS_MENU_TAB_MOVELEFT, "Lap mozgatása b&alra"
  IDS_MENU_TAB_MOVERIGHT, "Lap mozgatása &jobbra"
  IDS_TAB_RENAME_TITLE, "Lap átnevezése"
@@ -4321,6 +4364,278 @@ BEGIN
     IDS_UM_FOLDERMASK_CUE "Fotók;src  (üres = bármely mappa)"
     IDS_UM_SHOWWHEN_FILE_HINT "%s esetén"
     IDS_UM_SHOWWHEN_FOLDER_HINT "%s mappában"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_MINIMIZE "Ablak kis méretűre állítása"
+    IDS_ACTION_BUSY "Előbb fejezze be vagy szakítsa meg a folyamatban lévő műveletet."
+    IDS_ACTION_UNAVAILABLE "Ez a parancs nem érhető el az aktuális kijelöléshez vagy helyhez."
+    IDS_ACTION_STALE "Az eredeti panel vagy lap megváltozott. Nyissa meg újra a parancspalettát."
+    IDS_ACTION_STALE_MENU "A fájlok megváltoztak, amíg a menü nyitva volt. Válassza ki újra a parancsot."
+    IDS_ACTION_LOAD_ERROR "A billentyűzet beállításait nem sikerült betölteni. A mentett beállítások megmaradtak. Ellenőrizze őket a Beállítások > Billentyűzet oldalon."
+    IDS_FIND_PRESETS_CHANGED "A mentett keresési beállítások egy másik ablakban megváltoztak. A módosításai nem lettek alkalmazva."
+    IDS_ACTION_PALETTE "Parancspaletta"
+    IDS_ACTION_SEARCH "Parancsok &keresése:"
+    IDS_ACTION_AVAILABLE_ONLY "Csak az &elérhetők"
+    IDS_ACTION_RUN "&Futtatás"
+    IDS_ACTION_CANCEL "Mégse"
+    IDS_ACTION_COMMAND "Parancs"
+    IDS_ACTION_SHORTCUT "Billentyűparancs"
+    IDS_ACTION_PROVIDER "Szolgáltató"
+    IDS_ACTION_DETAIL_FORMAT "%s: %s"
+    IDS_ACTION_NO_RESULTS "Nincs megfelelő parancs."
+    IDS_ACTION_PALETTE_HINT "Gépeljen a kereséshez. Fel/Le: kiválasztás, Enter: futtatás, Esc: bezárás."
+    IDS_ACTION_INVERT_ALL "Kijelölés megfordítása (mappákkal együtt)"
+    IDS_KEY_TITLE "Billentyűparancsok"
+    IDS_KEY_EDIT "&Billentyűparancs szerkesztése..."
+    IDS_KEY_ADD "&Hozzáadás"
+    IDS_KEY_REPLACE "&Csere"
+    IDS_KEY_REMOVE "&Eltávolítás"
+    IDS_KEY_RESET "&Alaphelyzet"
+    IDS_KEY_RECORD "Billentyű &rögzítése"
+    IDS_KEY_SWAP "Kijelölt hozzárendelés &felcserélése"
+    IDS_KEY_APPLY "A&lkalmaz"
+    IDS_KEY_SAVE "&Mentés"
+    IDS_KEY_BINDINGS "Hozzárendelések"
+    IDS_KEY_CONTEXT "Környezet"
+    IDS_KEY_PRESS "Nyomjon meg egy billentyűkombinációt. Az Esc megszakítja a rögzítést."
+    IDS_KEY_DRAFT "A tervezet módosításai az Alkalmaz vagy Mentés gombbal lépnek életbe."
+    IDS_KEY_APPLIED "Módosítások alkalmazva. A Mégse megtartja ezeket a módosításokat."
+    IDS_KEY_CONFLICT "Ez a billentyűparancs ehhez van rendelve:"
+    IDS_KEY_MULTI "Több hozzárendelés ütközik. Távolítsa el őket külön, vagy válasszon másik billentyűparancsot."
+    IDS_KEY_RESERVED "Ez a billentyűparancs ebben a környezetben navigációhoz, szerkesztéshez, parancsértelmezőhöz vagy eszközhöz van fenntartva."
+    IDS_KEY_SAVE_FAILED "A beállításokat nem sikerült menteni. A tervezet megmaradt."
+    IDS_KEY_CHANGED "A parancslista vagy az alkalmazott beállítások megváltoztak. A tervezet megmaradt; alkalmazás előtt nyissa meg újra a szerkesztőt."
+    IDS_KEY_INVALID "Ez a módosítás nem rendelhető hozzá. Oldja fel az ütközéseket, vagy válasszon másik billentyűparancsot."
+    IDS_KEY_HINT "Válasszon parancsot és hozzárendelést. Rögzítsen egy kombinációt, majd válassza a Hozzáadás vagy Csere lehetőséget. A felcserélés csak a kijelölt hozzárendeléseket érinti."
+    IDS_KEY_CONTEXT_MAIN "Főablak"
+    IDS_KEY_CONTEXT_PANEL "Főpanelek"
+    IDS_KEY_CONTEXT_TEXT "A főablak szövegmezői"
+    IDS_KEY_CONTEXT_COMMANDLINE "Parancssor"
+    IDS_KEY_CONTEXT_FIND "Keresés"
+    IDS_KEY_CONTEXT_RESULTS "Keresési eredmények"
+    IDS_KEY_CONTEXT_VIEWER "Belső megjelenítő"
+    IDS_KEY_CONTEXT_PLUGIN "Bővítményablak"
+    IDS_KEY_OPEN "Parancsok &billentyűi..."
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_VIEWER_0 "Megnyitás..."
+    IDS_ACTION_VIEWER_1 "Frissítés"
+    IDS_ACTION_VIEWER_2 "Előző fájl"
+    IDS_ACTION_VIEWER_3 "Következő fájl"
+    IDS_ACTION_VIEWER_4 "Előző kijelölt fájl"
+    IDS_ACTION_VIEWER_5 "Következő kijelölt fájl"
+    IDS_ACTION_VIEWER_6 "Első fájl"
+    IDS_ACTION_VIEWER_7 "Utolsó fájl"
+    IDS_ACTION_VIEWER_8 "Kilépés"
+    IDS_ACTION_VIEWER_9 "Másolás"
+    IDS_ACTION_VIEWER_10 "Másolás fájlba..."
+    IDS_ACTION_VIEWER_11 "Összes kijelölése"
+    IDS_ACTION_VIEWER_12 "Keresés..."
+    IDS_ACTION_VIEWER_13 "Következő keresése"
+    IDS_ACTION_VIEWER_14 "Előző keresése"
+    IDS_ACTION_VIEWER_15 "Megjelenítési mód automatikus kiválasztása"
+    IDS_ACTION_VIEWER_16 "Hexa"
+    IDS_ACTION_VIEWER_17 "Szöveges"
+    IDS_ACTION_VIEWER_18 "Jelenlegi megjelenítési mód beállítása alapértelmezettként"
+    IDS_ACTION_VIEWER_19 "Teljes képernyő"
+    IDS_ACTION_VIEWER_20 "Eltolásra ugrás..."
+    IDS_ACTION_VIEWER_21 "Hosszú sorok tördelése"
+    IDS_ACTION_VIEWER_22 "Beállítások..."
+    IDS_ACTION_VIEWER_23 "Kijelölés automatikus másolása vágólapra"
+    IDS_ACTION_VIEWER_24 "A megjelenítő súgójának tartalomjegyzéke"
+    IDS_ACTION_VIEWER_25 "Billentyűparancsok súgója"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_VIEWER_FIND_RUN "Keresés indítása"
+    IDS_ACTION_VIEWER_FIND_FORWARD "Keresés iránya: Előre"
+    IDS_ACTION_VIEWER_FIND_BACKWARD "Keresés iránya: Visszafelé"
+    IDS_ACTION_VIEWER_FIND_WORDS "Keresés: Csak teljes szavak"
+    IDS_ACTION_VIEWER_FIND_CASE "Keresés: Kis- és nagybetűk megkülönböztetése"
+    IDS_ACTION_VIEWER_FIND_REGEX "Keresés: Reguláris kifejezés"
+    IDS_ACTION_VIEWER_FIND_HEX "Keresés: Hexadecimális bevitel"
+    IDS_ACTION_VIEWER_OFFSET_RUN "Ugrás a megadott eltolásra"
+    IDS_ACTION_VIEWER_OFFSET_HEX "Eltolás: Hexadecimális bevitel"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_VIEWER_FIND_HELP "Keresés: Súgó"
+    IDS_ACTION_VIEWER_OFFSET_HELP "Eltolásra ugrás: Súgó"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_FIND_ADVANCED "Hala&dó..."
+    IDS_ACTION_FIND_PATTERNS "Sza&bályos kifejezés..."
+    IDS_ACTION_FIND_CRITERIA "Haladó beállítások"
+    IDS_ACTION_FIND_CRITERIA_RESET "Ala&p"
+    IDS_ACTION_FIND_SETTINGS "Beállításkezelő"
+    IDS_ACTION_FIND_ADD_CURRENT "Aktuális hozzá&adása"
+    IDS_ACTION_FIND_IGNORE_LIST "Átugrandó mappák listája"
+    IDS_ACTION_FIND_IGNORE_RESET "&Alap..."
+    IDS_ACTION_FIND_LOG "Keresési napló"
+    IDS_ACTION_FIND_LOG_FOCUS "&Fókusz"
+    IDS_ACTION_FIND_LOG_IGNORE "K&ihagyás..."
+    IDS_ACTION_FIND_DUPLICATES "Dupla fájlok keresése"
+    IDS_ACTION_FIND_HELP "Súgó"
+    IDS_ACTION_FIND_LIST_NEW "Új"
+    IDS_ACTION_FIND_LIST_RENAME "Átnevezés"
+    IDS_ACTION_FIND_LIST_DELETE "Törlés"
+    IDS_ACTION_FIND_LIST_UP "Mozgatás felfelé"
+    IDS_ACTION_FIND_LIST_DOWN "Mozgatás lefelé"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_ACTION_FIND_SETTINGS_NAMES "Beállítási &nevek:"
+    IDS_ACTION_FIND_IGNORE_NAMES "Kereséskor kihagyan&dó mappák:"
+    IDS_ACTION_FIND_IGNORE_CHANGED "Az átugrandó mappák listája egy másik ablakban megváltozott. A módosításai nem léptek érvénybe."
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TREE_TOGGLE "&Mappafa\tCtrl+Shift+E"
+    IDS_TREE_FILES "Fájlok"
+    IDS_TREE_RETRY "Ú&jra"
+    IDS_TREE_LOADING "%s olvasása..."
+    IDS_TREE_UNAVAILABLE "Ez a hely nem érhető el a helyi mappafában."
+    IDS_TREE_LOWMEM "Nincs elég memória. Próbálja újra beolvasni a mappát."
+    IDS_TREE_SHOWOWNER "A hozzá tartozó fa megjelenítése"
+    IDS_TREE_SHOWFILES "A hozzá tartozó fájlpanel megjelenítése"
+    IDS_TREE_MENU "Lap menüje"
+    IDS_TREE_STOP "Olvasás &leállítása"
+    IDS_TREE_OWNED "Ez a fájllap a fához tartozik. A hozzá tartozó fát zárja be vagy módosítsa."
+    IDS_TREE_ROOTOP "Ehhez a művelethez mappa szükséges. A meghajtó gyökere nem használható."
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TREE_STOPPED "Az olvasás leállítva."
+END
+
+
+// BEGIN TABS POLICY STRINGS
+STRINGTABLE
+BEGIN
+    IDS_DESTINATION_RECENT "A szemközti oldal utolsó normál lapja (alapértelmezett)"
+    IDS_DESTINATION_ASK "Cél kiválasztása minden alkalommal"
+    IDS_DESTINATION_NEAREST "Legközelebbi normál lap (először balra)"
+    IDS_DESTINATION_SUCCESS "Utolsó sikeres cél"
+    IDS_DESTINATION_FIXED "Rögzített célmappa"
+    IDS_DESTINATION_NOTE_RECENT "A szemközti oldal utoljára megnyitott normál lapja. A látható normál lap elsőbbséget élvez."
+    IDS_DESTINATION_NOTE_ASK "Válasszon célt külön, ha nincs látható, használható cél a túloldalon."
+    IDS_DESTINATION_NOTE_NEAREST "Keresés a szemközti aktív laptól balra, majd jobbra, körbefordulás nélkül."
+    IDS_DESTINATION_NOTE_SUCCESS "A szemközti oldal utolsó teljesen sikeres célja ehhez a műveletcsoporthoz. A másolás és az áthelyezés előzménye közös."
+    IDS_DESTINATION_NOTE_FIXED "Ez a mappa mindkét forrásoldalhoz használható. A látható normál lap elsőbbséget élvez."
+    IDS_DESTINATION_INVALID "Adjon meg abszolút meghajtó- vagy hálózati mappát rögzített célként."
+END
+// END TABS POLICY STRINGS
+
+// Navigation synchronization
+STRINGTABLE
+BEGIN
+    IDS_SYNC_MENU "Szinkronizálás ezzel"
+    IDS_SYNC_STOP "Szinkronizálás leállítása"
+    IDS_SYNC_SHOW "Szinkronizált lap megjelenítése"
+    IDS_SYNC_SHOWFOLDERS "Mappák megjelenítése"
+    IDS_SYNC_READY "Szinkronizálva ezzel: %ls"
+    IDS_SYNC_FOLLOWING "Követés: %ls"
+    IDS_SYNC_PAUSED "Szinkronizálás szüneteltetve: %ls"
+    IDS_SYNC_UNAVAILABLE "Nem érhető el: %ls"
+    IDS_SYNC_MARKER "Szinkronizálási jel"
+    IDS_SYNC_RETRY "Szinkronizálás újrapróbálása"
+    IDS_SYNC_CONFIG_FOLDERS "Mappák megjelenítése a fával létrehozott fájllapokon"
+    IDS_SYNC_CONFIG_NOTE "A lapváltás nem módosítja a másik oldalt."
+    IDS_SYNC_MARKER_NUMBER "Jel %u"
+END
+
+// Synchronization choices and explanations
+STRINGTABLE
+BEGIN
+    IDS_SYNC_AUTOMATIC "Automatikus"
+    IDS_SYNC_REASON_LOCAL "A mappafa csak helyi mappákat támogat."
+    IDS_SYNC_REASON_INTERACTION "Aktiválja ezt a lapot, majd próbálja újra a szolgáltató párbeszédablakainak engedélyezéséhez."
+    IDS_SYNC_REASON_UNAVAILABLE "A kért mappa jelenleg nem érhető el."
+    IDS_SYNC_REASON_REJECTED "A kért helyet nem sikerült pontosan megnyitni."
+    IDS_SYNC_ALIGN_NOTE "Ez a lap a kiválasztott lap mappáját követi."
+    IDS_SYNC_REPLACE_NOTE "Lecseréli a meglévő szinkronizálási kapcsolatokat."
+    IDS_SYNC_REASON_TREES "Két mappafa nem szinkronizálható."
+END
+
+// Folder tree sorting
+STRINGTABLE
+BEGIN
+    IDS_TREE_SORT_MODIFIED "Módosítva"
+    IDS_TREE_SORT_DATE "Módosítás dátuma"
+    IDS_TREE_SORT_AZ "A–Z"
+    IDS_TREE_SORT_ZA "Z–A"
+    IDS_TREE_SORT_OLDEST "Legrégebbi elöl"
+    IDS_TREE_SORT_NEWEST "Legújabb elöl"
+    IDS_TREE_SORT_SIZE "Méret (fanézetben nem érhető el)"
+    IDS_TREE_SORT_HINT "Mappák rendezése: %ls, %ls"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TREE_SEARCH_FINISH "Gépelés befejezése"
+    IDS_TREE_SEARCH_PREVIOUS "Előző egyező elem"
+    IDS_TREE_SEARCH_NEXT "Következő egyező elem"
+    IDS_TREE_SEARCH_FIRST "Első egyező elem"
+    IDS_TREE_SEARCH_LAST "Utolsó egyező elem"
+    IDS_TREE_SEARCH_PAGEUP "Találatok előző oldala"
+    IDS_TREE_SEARCH_PAGEDOWN "Találatok következő oldala"
+    IDS_TREE_SEARCH_ERASE "Utolsó keresési karakter törlése"
+    IDS_TREE_SEARCH_LEFT "Egyező név rövidítése"
+    IDS_TREE_SEARCH_COMPLETE "Következő névkarakter kiegészítése"
+    IDS_TREE_ACTION_EXPAND "Mappa kibontása vagy az első almappa kiválasztása"
+    IDS_TREE_ACTION_COLLAPSE "Mappa összecsukása vagy szülő kiválasztása"
+    IDS_TREE_TYPING_STATUS "Gépelés: %s"
+    IDS_TREE_TYPING_EXIT "A gépelés befejezésekor"
+    IDS_TREE_TYPING_LIVE "Az egyező mappa változásakor"
+    IDS_TREE_TYPING_FOLLOW "Gépelés közben a kapcsolt Fájlok nézet követése:"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_SYNC_FAILED_TITLE "%s — nem érhető el"
+    IDS_SYNC_FAILED_HEADING "Nem nyitható meg: %s"
+    IDS_SYNC_RETURN_FOLDER "Vissza ide: %s"
+    IDS_SYNC_RETURN "Vissza az előző mappába"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_COMPARE_REQUIRES_FILES "Két fájlpanel szükséges"
+    IDS_FOLDER_CONTEXT_MENU "Mappa helyi menüje"
+    IDS_FOLDER_AS_OTHER "Ugrás a másik panel mappájába"
+    IDS_FOLDER_DOCUMENTS "Ugrás a Dokumentumokhoz"
+    IDS_FOLDER_NETWORK "Ugrás a Hálózathoz"
+    IDS_FOLDER_HOTPATH_GO "Ugrás a gyors elérési útra"
+    IDS_FOLDER_HOTPATH_OTHER "Ugrás a gyors elérési útra a másik panelen"
+    IDS_FOLDER_HOTPATH_SET "Aktuális mappa hozzárendelése a gyors elérési úthoz"
+    IDS_FOLDER_HOTPATH_FREE "Aktuális mappa hozzárendelése az első szabad gyors elérési úthoz"
+    IDS_FOLDER_DRIVE "Ugrás a meghajtóra"
+    IDS_FOLDER_INSERT_NAME "Fókuszban lévő elem nevének beszúrása a parancssorba"
+    IDS_FOLDER_INSERT_SHORT_NAME "Fókuszban lévő elem rövid nevének beszúrása a parancssorba"
+    IDS_FOLDER_INSERT_LEFT "Bal panel útvonalának beszúrása a parancssorba"
+    IDS_FOLDER_INSERT_RIGHT "Jobb panel útvonalának beszúrása a parancssorba"
+    IDS_FOLDER_INSERT_PATH "Aktív panel útvonalának beszúrása a parancssorba"
+    IDS_FOLDER_INSERT_LEFT_SHORT "Bal panel rövid útvonalának beszúrása a parancssorba"
+    IDS_FOLDER_INSERT_RIGHT_SHORT "Jobb panel rövid útvonalának beszúrása a parancssorba"
+    IDS_FOLDER_INSERT_PATH_SHORT "Aktív panel rövid útvonalának beszúrása a parancssorba"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_FOLDER_BROWSING "Böngészés"
+    IDS_FOLDER_TYPING "Gépelés"
+    IDS_FOLDER_ENTER "Belépés mappába vagy archívumba"
 END
 
 STRINGTABLE

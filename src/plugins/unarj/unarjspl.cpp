@@ -1,8 +1,9 @@
-﻿// SPDX-FileCopyrightText: 2023 Open Salamander Authors
+// SPDX-FileCopyrightText: 2023 Open Salamander Authors
 // SPDX-FileCopyrightText: 2026 Sally Authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "precomp.h"
+#include "../shared/actions/OperationDestination.h"
 #include "SallyUrls.h"
 
 #include "array2.h"
@@ -128,6 +129,9 @@ CPluginInterfaceAbstract* WINAPI SalamanderPluginEntry(CSalamanderPluginEntryAbs
 
 void CPluginInterface::About(HWND parent)
 {
+    sally::archive_actions::Call actionCall;
+    if (!actionCall) return;
+
     const std::wstring text = SPLFormatStringOwned(
         L"%ls %ls\n\n%ls\n\n%ls",
         SPLLoadStrOwned(SalamanderGeneral, HLanguage, IDS_PLUGINNAME).c_str(),
@@ -140,6 +144,9 @@ void CPluginInterface::About(HWND parent)
 
 void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRegistryAbstract* registry)
 {
+    sally::archive_actions::Call actionCall;
+    if (!actionCall) return;
+
     CALL_STACK_MESSAGE1("CPluginInterface::LoadConfiguration(, ,)");
     Options = 0;
     if (regKey != NULL) // load z registry
@@ -150,12 +157,18 @@ void CPluginInterface::LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRe
 
 void CPluginInterface::SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRegistryAbstract* registry)
 {
+    sally::archive_actions::Call actionCall;
+    if (!actionCall) return;
+
     CALL_STACK_MESSAGE1("CPluginInterface::SaveConfiguration(, ,)");
     registry->SetValue(regKey, CONFIG_OPTIONS, REG_DWORD, &Options, sizeof(DWORD));
 }
 
 void CPluginInterface::Configuration(HWND parent)
 {
+    sally::archive_actions::Call actionCall;
+    if (!actionCall) return;
+
     CALL_STACK_MESSAGE1("CPluginInterface::Configuration()");
     ConfigDialog(parent);
 }
@@ -212,6 +225,9 @@ BOOL CPluginInterfaceForArchiver::ListArchive(CSalamanderForOperationsAbstract* 
                                               CSalamanderDirectoryAbstract* dir,
                                               CPluginDataInterfaceAbstract*& pluginData)
 {
+    sally::archive_actions::Call actionCall;
+    if (!actionCall) return FALSE;
+
     CALL_STACK_MESSAGE2("CPluginInterfaceForArchiver::ListArchive(, %ls, ,)", fileName);
     pluginData = NULL;
     if (!SwitchToFirstVol(fileName))
@@ -349,6 +365,9 @@ BOOL CPluginInterfaceForArchiver::UnpackArchive(CSalamanderForOperationsAbstract
                                                 CPluginDataInterfaceAbstract* pluginData, const wchar_t* targetDir,
                                                 const wchar_t* archiveRoot, SalEnumSelection next, void* nextParam)
 {
+    sally::archive_actions::Call actionCall;
+    if (!actionCall) return FALSE;
+
     CALL_STACK_MESSAGE4("CPluginInterfaceForArchiver::UnpackArchive(, %ls, , %ls, %ls, ,)", fileName, targetDir, archiveRoot);
 
     if (!SwitchToFirstVol(fileName))
@@ -461,6 +480,9 @@ BOOL CPluginInterfaceForArchiver::UnpackOneFile(CSalamanderForOperationsAbstract
                                                 const wchar_t* targetDir, const wchar_t* newFileName,
                                                 BOOL* renamingNotSupported)
 {
+    sally::archive_actions::Call actionCall;
+    if (!actionCall) return FALSE;
+
     CALL_STACK_MESSAGE4("CPluginInterfaceForArchiver::UnpackOneFile(, %ls, , %ls, , %ls, ,)", fileName,
                         nameInArchive, targetDir);
 
@@ -556,6 +578,9 @@ BOOL CPluginInterfaceForArchiver::UnpackWholeArchive(CSalamanderForOperationsAbs
                                                      const wchar_t* mask, const wchar_t* targetDir, BOOL delArchiveWhenDone,
                                                      CDynamicString* archiveVolumes)
 {
+    sally::archive_actions::Call actionCall;
+    if (!actionCall) return FALSE;
+
     CALL_STACK_MESSAGE5("CPluginInterfaceForArchiver::UnpackWholeArchive(, %ls, %ls, %ls, %d,)",
                         fileName, mask, targetDir, delArchiveWhenDone);
 
@@ -955,6 +980,7 @@ BOOL CPluginInterfaceForArchiver::DoThisFile(CARJHeaderData* hdr, const wchar_t*
         Salamander->ProgressDialogAddText(message.c_str(), TRUE);
     if (hdr->Flags & FF_EXTFILE)
     {
+                sally::plugin_actions::ReportOperationOmission();
         TRACE_IW(L"Skipping file continued from previous volume: " << hdr->FileName.c_str());
         if (!(Options & OP_SKIPCONTINUED) && ContinuedFileDialog(SalamanderGeneral->GetMsgBoxParent(), hdr->FileName.c_str()) != IDOK)
             Abort = TRUE;

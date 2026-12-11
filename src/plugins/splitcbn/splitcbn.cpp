@@ -14,6 +14,12 @@
 #include "dialogs.h"
 #include "splitcbn_text.h"
 #include "split_target_path.h"
+#include "command_actions.h"
+extern "C" SallyActionStatusV1 SALLY_ACTION_CALL SallyPluginConnectActionsV1(
+    const SallyActionHostV1* host, std::uint64_t connection, SallyActionPluginV1* plugin)
+{
+    return sally::plugin_actions::Connect(host, connection, plugin);
+}
 
 // ****************************************************************************
 
@@ -127,6 +133,8 @@ CPluginInterfaceAbstract* WINAPI SalamanderPluginEntry(CSalamanderPluginEntryAbs
 
 void CPluginInterface::About(HWND parent)
 {
+    sally::split_actions::Call call;
+    if (!call) return;
     try
     {
         const std::wstring message = SPLFormatStringOwned(
@@ -222,6 +230,8 @@ BOOL CPluginInterfaceForMenuExt::ExecuteMenuItem(CSalamanderForOperationsAbstrac
                                                  HWND parent, int id, DWORD eventMask)
 {
     CALL_STACK_MESSAGE3("CPluginInterfaceForMenuExt::ExecuteMenuItem( , , %ld, %X)", id, eventMask);
+    sally::split_actions::Call call;
+    if (!call) return FALSE;
 
     SalamanderGeneral->SetUserWorkedOnPanelPath(PANEL_SOURCE); // treat all commands as working with the path (shown in Alt+F12)
 
@@ -369,25 +379,24 @@ BOOL Error2(HWND hParent, int title, int error, ...)
     return FALSE;
 }
 
-BOOL GetTargetDir(std::wstring& targetDir, const wchar_t* subdirName, BOOL bSplit)
+BOOL GetTargetDir(std::wstring& targetDir, const wchar_t* subdirName, BOOL bSplit, const std::wstring* source, const std::wstring* opposite)
 {
     // This function returns the target directory for split or combine, respecting the configuration
     // configSplitToOther/configCombineToOther. If the target path would lead into an archive
     // or to a file system plugin, regardless of the configuration the source panel path is offered,
     // which is always guaranteed to be PATH_TYPE_WINDOWS (thanks to the menu enablers).
 
-    int type;
-    if (!SPLGetPanelPathOwned(
-            SalamanderGeneral,
-            (bSplit ? configSplitToOther : configCombineToOther) ? PANEL_TARGET : PANEL_SOURCE,
-            targetDir, &type))
-        return FALSE;
+    if (source && opposite)
+        targetDir = (bSplit ? configSplitToOther : configCombineToOther) ? *opposite : *source;
+    else
+    {
+        int type;
+        if (!SPLGetPanelPathOwned(SalamanderGeneral,
+            (bSplit ? configSplitToOther : configCombineToOther) ? PANEL_TARGET : PANEL_SOURCE, targetDir, &type)) return FALSE;
+        if (type != PATH_TYPE_WINDOWS && !SPLGetPanelPathOwned(SalamanderGeneral, PANEL_SOURCE, targetDir)) return FALSE;
+    }
 
-    if (type != PATH_TYPE_WINDOWS)
-        if (!SPLGetPanelPathOwned(SalamanderGeneral, PANEL_SOURCE, targetDir))
-            return FALSE;
-
-    if (bSplit && configSplitToSubdir && subdirName != NULL)
+    if (bSplit && configSplitToSubdir && subdirName != NULL && !targetDir.empty())
     {
         // StripExtension is the bare-FILENAME helper and scans the whole string, so a dot in a
         // parent directory ("C:\Builds\v1.2\bigfile") would cut the path there. SalPathRemoveExtension
@@ -435,4 +444,9 @@ BOOL MakePathAbsolute(std::wstring& path, BOOL pathIsDir,
         return FALSE;
     default: return FALSE; // parser already reported its error, or user declined
     }
+}
+
+BOOL CPluginInterface::Release(HWND, BOOL force)
+{
+    return sally::split_actions::Release(force != FALSE);
 }

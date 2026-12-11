@@ -959,6 +959,7 @@ BOOL CPluginFSInterface::CopyOrMoveFromDiskToFSOwned(
     int sourceFiles, int sourceDirs, std::wstring& targetPath,
     BOOL* invalidPathOrCancel)
 {
+    if (mode == 1 || mode == 2 || mode == 3) PendingDestination.Capture(L"copy-move", 4, PANEL_SOURCE, fsName);
     if (invalidPathOrCancel != NULL)
         *invalidPathOrCancel = TRUE;
 
@@ -1539,6 +1540,12 @@ BOOL CPluginFSInterface::CopyOrMoveFromDiskToFSOwned(
                                     SalamanderGeneral->Free(systReply);
                             }
 
+                            if (queue->GetCount() > 0)
+                            {
+                                oper->Destination = std::move(PendingDestination);
+                                oper->DestinationFsName = fsName;
+                                oper->DestinationContainer = targetPathText.substr(wcslen(fsName) + 1);
+                            }
                             oper->SetQueue(queue); // set the queue of its items for the operation
                             queue = NULL;
                             // FIXME: there is probably no place for an "only add to queue" checkbox: if (Config.UploadAddToQueue) success = TRUE;  // perform the operation later -> for now the operation is successful
@@ -1572,23 +1579,30 @@ BOOL CPluginFSInterface::CopyOrMoveFromDiskToFSOwned(
 
 void CPluginFSInterface::ShowSecurityInfo(HWND hParent)
 {
+    sally::plugin_actions::ActionCallGate::Lease module(sally::ftp_actions::Calls());
+    if (!module) return;
+    CommandLease lease(*this);
+    if (CommandClosePending) return;
+    const auto stillCurrent = CaptureCommandOrigin();
     if (ControlConnection)
     {
-        CCertificate* cert = ControlConnection->GetCertificate();
-        if (cert != NULL)
+        const std::shared_ptr<CCertificate> cert(ControlConnection->GetCertificate(), [](CCertificate* value) { if (value) value->Release(); });
+        if (cert)
         {
             cert->ShowCertificate(hParent);
 
             std::wstring certificateError;
             int panel;
-            if (SalamanderGeneral->GetPanelWithPluginFS(this, panel))
+            if (stillCurrent() && SalamanderGeneral->GetPanelWithPluginFS(this, panel))
             { // the user might have imported the certificate or deleted it from the MS store, verify the state and show it in the panel
                 bool verified = cert->CheckCertificate(certificateError);
-                cert->SetVerified(verified);
-                SalamanderGeneral->ShowSecurityIcon(panel, TRUE, verified,
-                                                    SPLLoadStrOwned(SalamanderGeneral, HLanguage, verified ? IDS_SSL_SECURITY_OK : IDS_SSL_SECURITY_UNVERIFIED).c_str());
+                if (stillCurrent())
+                {
+                    cert->SetVerified(verified);
+                    SalamanderGeneral->ShowSecurityIcon(panel, TRUE, verified,
+                                                        SPLLoadStrOwned(SalamanderGeneral, HLanguage, verified ? IDS_SSL_SECURITY_OK : IDS_SSL_SECURITY_UNVERIFIED).c_str());
+                }
             }
-            cert->Release();
         }
     }
 }

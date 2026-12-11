@@ -11,6 +11,7 @@
 //****************************************************************************
 
 #pragma once
+#include "../shared/actions/OperationDestination.h"
 
 // if DEMOPLUG_QUIET is defined, keep message-box prompts to a minimum
 #define DEMOPLUG_QUIET
@@ -61,13 +62,6 @@ extern CPluginDataInterfaceAbstract** TransferPluginDataIface;
 extern DWORD* TransferActCustomData;
 
 // global data
-extern std::wstring Str;
-extern int Number;
-extern int Selection; // "second" option in the configuration dialog
-extern BOOL CheckBox;
-extern int RadioBox;                       // radio 2 in configuration dialog
-extern BOOL CfgSavePosition;               // save the window position/place it according to the main window
-extern WINDOWPLACEMENT CfgWindowPlacement; // invalid when CfgSavePosition != TRUE
 extern int Size2FixedWidth;                // Size2 column (archiver): LOW/HIGH WORD: left/right panel: FixedWidth
 extern int Size2Width;                     // Size2 column (archiver): LOW/HIGH WORD: left/right panel: Width
 extern int CreatedFixedWidth;              // Created column (FS): LOW/HIGH WORD: left/right panel: FixedWidth
@@ -79,7 +73,6 @@ extern int AccessedWidth;                  // Accessed column (FS): LOW/HIGH WOR
 extern int DFSTypeFixedWidth;              // DFS Type column (FS): LOW/HIGH WORD: left/right panel: FixedWidth
 extern int DFSTypeWidth;                   // DFS Type column (FS): LOW/HIGH WORD: left/right panel: Width
 
-extern DWORD LastCfgPage; // start page (sheet) in the configuration dialog
 
 // image list for simple FS icons
 extern HIMAGELIST DFSImageList;
@@ -307,6 +300,7 @@ class CViewerWindow;
 
 class CRendererWindow : public CWindow
 {
+    HFONT TextFont = nullptr;
 public:
     CViewerWindow* Viewer;
 
@@ -342,6 +336,28 @@ public:
 public:
     CViewerWindow(int enumFilesSourceUID, int enumFilesCurrentIndex);
 
+    sally::plugin_actions::ActionCallGate::Lease ActionAdmission{sally::demo_actions::Calls()};
+    sally::plugin_actions::DialogActionWindow Commands;
+    std::uint64_t ActionRevision = 1;
+    unsigned ForwardedAction = 0;
+    bool ActionMenuCaptured = false, ActionMenuPending = false, ActionMenuDelivered = false;
+    SallyActionOriginV1 ActionMenuOrigin{}, ActionInputOrigin{};
+    bool ActionInputCaptured = false;
+    unsigned ActionInteractionDepth = 0;
+    bool ActionClosePending = false, ActionGuiPending = false, ActionGuiReleased = false;
+    void EndActionInteraction();
+    void ReleaseActionGui();
+    struct ActionInteraction
+    {
+        CViewerWindow& Owner;
+        explicit ActionInteraction(CViewerWindow& owner) : Owner(owner) { ++Owner.ActionInteractionDepth; }
+        ~ActionInteraction() { Owner.EndActionInteraction(); }
+    };
+    bool InitializeActions();
+    bool RouteAction(unsigned command);
+    bool ActionAvailable(unsigned command);
+    SallyActionStatusV1 ExecuteAction(unsigned command);
+    void UpdateActionMenu(CGUIMenuPopupAbstract* menu);
     HANDLE GetLock();
 
     // if 'setLock' is TRUE, set 'Lock' to the signaled state (it is
@@ -533,6 +549,7 @@ public:
 
 class CPluginFSInterface : public CPluginFSInterfaceAbstract
 {
+    sally::plugin_actions::OperationDestination PendingDestination;
 public:
     std::wstring Path;               // current path
     BOOL PathError;                  // TRUE if ListCurrentPath failed (path error); ChangePath will be called
@@ -632,7 +649,7 @@ extern CPluginFSInterfaceAbstract* LastDetachedFS;
 extern CPluginInterface PluginInterface;
 
 // opens the configuration dialog; if it already exists, shows a message and returns
-void OnConfiguration(HWND hParent);
+SallyActionStatusV1 OnConfiguration(HWND hParent, const std::function<bool()>& canCommit = {});
 
 // opens the About window
 void OnAbout(HWND hParent);

@@ -15,7 +15,7 @@ class CPluginInterface : public CPluginInterfaceAbstract
 public:
     virtual void WINAPI About(HWND parent);
 
-    virtual BOOL WINAPI Release(HWND parent, BOOL force) { return TRUE; }
+    virtual BOOL WINAPI Release(HWND parent, BOOL force);
 
     virtual void WINAPI LoadConfiguration(HWND parent, HKEY regKey, CSalamanderRegistryAbstract* registry);
     virtual void WINAPI SaveConfiguration(HWND parent, HKEY regKey, CSalamanderRegistryAbstract* registry);
@@ -63,7 +63,8 @@ void StripExtension(wchar_t* fileName);
 void StripExtension(std::wstring& fileName);
 BOOL Error(int title, int error, ...);
 BOOL Error2(HWND hParent, int title, int error, ...);
-BOOL GetTargetDir(std::wstring& targetDir, const wchar_t* subdirName, BOOL bSplit);
+BOOL GetTargetDir(std::wstring& targetDir, const wchar_t* subdirName, BOOL bSplit,
+    const std::wstring* source = nullptr, const std::wstring* opposite = nullptr);
 BOOL MakePathAbsolute(std::wstring& path, BOOL pathIsDir,
                       const std::wstring& absRoot, BOOL activePreferred,
                       int errorTitle);

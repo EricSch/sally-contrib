@@ -9,7 +9,7 @@ BOOL SplitDialog(const wchar_t* fileName, // [in]     name of the file being spl
                  std::wstring& targetDir, // [in/out] target directory
                  CQuadWord* partialSize, // [out]    size of a single part
                  unsigned* requestedParts, // [out] exact count, or zero in size/autodetect mode
-                 HWND hParent);
+                 HWND hParent, const std::wstring& sourceBase, const std::wstring& destinationBase);
 
 BOOL CombineDialog(TIndirectArray<wchar_t>& files, // [in/out] array of partial file names
                    std::wstring& targetName,        // [in/out] name of the target file
@@ -19,5 +19,7 @@ BOOL CombineDialog(TIndirectArray<wchar_t>& files, // [in/out] array of partial 
 
 void ConfigDialog(HWND hParent);
 
+namespace sally::split_actions { class DialogActions; }
 void CRCDialog(TIndirectArray<wchar_t>& files, BOOL bCrcFound, UINT32 origCrc,
-               HWND parent, CSalamanderForOperationsAbstract* salamander);
+               HWND parent, CSalamanderForOperationsAbstract* salamander,
+               sally::split_actions::DialogActions* actions = nullptr);
