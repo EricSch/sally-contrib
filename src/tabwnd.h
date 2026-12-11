@@ -1,4 +1,4 @@
-﻿// SPDX-FileCopyrightText: 2023 Open Salamander Authors
+// SPDX-FileCopyrightText: 2023 Open Salamander Authors
 // SPDX-FileCopyrightText: 2026 Sally Authors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -18,7 +18,7 @@ class CMainWindow;
 // A panel's tab strip, above its directory line: one tab per saved panel state, the active
 // one in the directory line's colours. Click activates a tab, middle-click or the hover cross
 // closes it, double-click on empty space opens a new one, the wheel cycles, right-click opens the
-// tab menu, and when the tabs do not fit an overflow button lists all of them.
+// tab menu, and the button at the right lists all tabs in this panel.
 //
 
 class CTabWindow : public CWindow
@@ -50,6 +50,7 @@ protected:
     sally::tabs::StripLayout Layout;
     std::size_t HotIndex;  // the tab under the mouse, npos for none
     BOOL HotClose;         // the mouse is on the hot tab's close cross
+    BOOL HotTabList;       // the mouse is on the tab list button
     BOOL TrackingLeave;    // TrackMouseEvent(TME_LEAVE) is pending
     DWORD LastEmptyClick;  // time of the last click on empty strip space (double-click detection)
     POINT LastEmptyPoint;
@@ -70,7 +71,7 @@ protected:
     void Measure(HDC hDC, int width);
     RECT CloseRect(std::size_t index);
     void ShowTabMenu(std::size_t index, POINT screen);
-    void ShowOverflowMenu();
+    void ShowTabList();
 };
 
 // The Total Commander key profile (Configuration.TabKeysTotalCommander): Ctrl+T and Ctrl+W open

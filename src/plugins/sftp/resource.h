@@ -1,0 +1,9 @@
+#pragma once
+#define IDD_SFTP_CONNECT 101
+#define IDD_SFTP_WORK 102
+#define IDC_SFTP_HOST 1001
+#define IDC_SFTP_PORT 1002
+#define IDC_SFTP_USER 1003
+#define IDC_SFTP_PASSWORD 1004
+#define IDC_SFTP_KEY 1005
+#define IDC_SFTP_STATUS 1006

@@ -64,6 +64,12 @@ void SetCurrentToolTip(HWND hNotifyWindow, DWORD id, int showDelay)
         MainWindow->ToolTip->SetCurrentToolTip(hNotifyWindow, id, showDelay);
 }
 
+void ClearCurrentToolTip(HWND owner)
+{
+    if (MainWindow != NULL && MainWindow->ToolTip != NULL)
+        MainWindow->ToolTip->ClearCurrentToolTip(owner);
+}
+
 void SuppressToolTipOnCurrentMousePos()
 {
     if (MainWindow != NULL && MainWindow->ToolTip != NULL)

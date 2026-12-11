@@ -1054,6 +1054,7 @@ BOOL DirExistsW(const wchar_t* dirName); // wide primary
 
 // tool tip
 void SetCurrentToolTip(HWND hNotifyWindow, DWORD id, int showDelay = 0); // description in tooltip.h
+void ClearCurrentToolTip(HWND owner); // clear only the tooltip registered by this window
 void SuppressToolTipOnCurrentMousePos();                                 // description in tooltip.h
 
 // Ensures cursor jumps on Ctrl+Left/Right at backslashes and spaces

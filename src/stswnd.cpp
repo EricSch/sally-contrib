@@ -583,6 +583,21 @@ void CStatusWindow::SetSize(const CQuadWord& size)
         InvalidateRect(HWindow, NULL, FALSE);
 }
 
+void CStatusWindow::SetListingCounts(int files, int dirs)
+{
+    if (ListedFiles == files && ListedDirs == dirs)
+        return;
+
+    const CQuadWord values[] = {CQuadWord(files, 0), CQuadWord(dirs, 0)};
+    const std::wstring format = ExpandPluralStringOwnedW(LoadStrW(IDS_PLURAL_X_FILES_Y_DIRS), 2, values);
+    ListingCountText = FormatStrW(format.c_str(), files, dirs);
+    CompactListingCountText = FormatStrW(L"%d F \u00b7 %d D", files, dirs);
+    ListedFiles = files;
+    ListedDirs = dirs;
+    if (HWindow != NULL)
+        InvalidateRect(HWindow, NULL, FALSE);
+}
+
 void CStatusWindow::SetLeftPanel(BOOL left)
 {
     CALL_STACK_MESSAGE_NONE
@@ -847,6 +862,9 @@ void CStatusWindow::Paint(HDC hdc, BOOL highlightText, BOOL highlightHotTrackOnl
         SizeRect = tmpR;
         SizeRect.left = SizeRect.right;
 
+        ListingCountRect = {};
+        const std::wstring* countText = &ListingCountText;
+
         HistoryRect = tmpR;
         HistoryRect.left = HistoryRect.right;
 
@@ -875,6 +893,39 @@ void CStatusWindow::Paint(HDC hdc, BOOL highlightText, BOOL highlightHotTrackOnl
                 SizeRect.left = tmpR.right - s.cx;
                 SizeRect.right = tmpR.right;
                 tmpR.right -= 2 + s.cx;
+            }
+
+            if (!ListingCountText.empty())
+            {
+                // Keep room for the existing indicators and a readable piece of the path.
+                const int gap = max(4, EnvFontCharHeight / 2);
+                int reserved = 2 * gap + max(TextEllipsisWidthEnv, 4 * EnvFontCharHeight);
+                if (History)
+                    reserved += 2 + SVGArrowDropDown.GetWidth();
+                if (Hidden)
+                    reserved += 2 + FILTER_WIDTH;
+                if (Throbber)
+                    reserved += 2 + THROBBER_WIDTH;
+                if (Security != sisNone)
+                    reserved += 5 + LOCK_WIDTH;
+
+                const int countBudget = tmpR.right - tmpR.left - reserved;
+                if (countBudget > 0)
+                {
+                    GetTextExtentPoint32W(dc, countText->c_str(), (int)countText->size(), &s);
+                    if (s.cx > countBudget)
+                    {
+                        countText = &CompactListingCountText;
+                        GetTextExtentPoint32W(dc, countText->c_str(), (int)countText->size(), &s);
+                    }
+                    if (s.cx <= countBudget)
+                    {
+                        ListingCountRect = tmpR;
+                        ListingCountRect.right -= gap;
+                        ListingCountRect.left = ListingCountRect.right - s.cx;
+                        tmpR.right = ListingCountRect.left - gap;
+                    }
+                }
             }
 
             if (History)
@@ -981,7 +1032,9 @@ void CStatusWindow::Paint(HDC hdc, BOOL highlightText, BOOL highlightHotTrackOnl
                 }
                 if (History)
                 {
-                    int mid = (leftMax + SizeRect.left) / 2;
+                    const int rightLimit = ListingCountRect.left < ListingCountRect.right ?
+                                           ListingCountRect.left : SizeRect.left;
+                    int mid = (leftMax + rightLimit) / 2;
                     HistoryRect.left = mid - SVGArrowDropDown.GetWidth() - 2;
                     HistoryRect.right = mid + SVGArrowDropDown.GetWidth() + 2;
                 }
@@ -1156,6 +1209,13 @@ void CStatusWindow::Paint(HDC hdc, BOOL highlightText, BOOL highlightHotTrackOnl
             else
                 zoomed = MainWindow->IsPanelZoomed(FALSE);
             PaintSymbol(dc, hMemDC, HZoomBitmap, zoomed ? ZOOM_WIDTH : 0, ZOOM_WIDTH, ZOOM_HEIGHT, &ZoomRect, HotZoom, activeCaption);
+        }
+
+        if (ListingCountRect.left < ListingCountRect.right)
+        {
+            SetTextColor(dc, GetStatusTextColor(activeCaption, Configuration.ShowPanelCaption, FALSE));
+            ExtTextOutW(dc, ListingCountRect.left, textY, 0, NULL,
+                        countText->c_str(), (UINT)countText->size(), NULL);
         }
 
         // disk free
@@ -1734,6 +1794,12 @@ CStatusWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             break;
         }
 
+        case 10:
+        {
+            lstrcpynW(text, ListingCountText.c_str(), TOOLTIP_TEXT_MAX);
+            break;
+        }
+
         default:
             TRACE_E("Unknown ID:" << id);
             break;
@@ -1785,6 +1851,9 @@ CStatusWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             toolTipID = 8;
         if (isInSecurityRect)
             toolTipID = 9;
+        const POINT mouse = {xPos, yPos};
+        if (PtInRect(&ListingCountRect, mouse))
+            toolTipID = 10;
 
         if (wParam & (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON))
             toolTipID = 0;
@@ -2018,7 +2087,7 @@ CStatusWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_MOUSELEAVE:
     case WM_CANCELMODE:
     {
-        SetCurrentToolTip(NULL, 0);
+        ClearCurrentToolTip(HWindow);
         if (MouseCaptured)
         {
             if (GetCapture() == HWindow)

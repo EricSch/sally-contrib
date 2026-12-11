@@ -87,6 +87,10 @@ protected:
     int TextLen; // number of characters in 'TextW' without terminator
     std::wstring Size;
     BOOL SizeAssigned;
+    int ListedFiles = -1;
+    int ListedDirs = -1;
+    std::wstring ListingCountText;
+    std::wstring CompactListingCountText;
     int PathLen;          // -1 (path is the whole Text), otherwise path length in Text (rest is filter)
     BOOL History;         // show arrow between text and size?
     BOOL Hidden;          // show filter symbol?
@@ -135,6 +139,7 @@ protected:
     RECT TextRect;     // where we drew the text
     RECT HiddenRect;   // where we drew the filter symbol
     RECT SizeRect;     // where we drew the size text
+    RECT ListingCountRect = {};
     RECT HistoryRect;  // where we drew the history dropdown
     RECT ZoomRect;     // where we drew the zoom dropdown
     RECT ThrobberRect; // where we drew the throbber
@@ -176,6 +181,7 @@ public:
 
     int GetNeededHeight();
     void SetSize(const CQuadWord& size);
+    void SetListingCounts(int files, int dirs);
     void SetHidden(int hiddenFiles, int hiddenDirs);
     void SetHistory(BOOL history);
     void SetThrobber(BOOL show, int delay = 0, BOOL calledFromDestroyWindow = FALSE); // call only from the main (GUI) thread, same as other methods

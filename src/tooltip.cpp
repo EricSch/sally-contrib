@@ -71,6 +71,7 @@ void CToolTip::SuppressToolTipOnCurrentMousePos()
 {
     CALL_STACK_MESSAGE_NONE
     GetCursorPos(&LastCursorPos);
+    SuppressAtLastCursorPos = true;
 }
 
 static BOOL ToolTipRegistred = FALSE;
@@ -439,19 +440,10 @@ void CToolTip::SetCurrentToolTip(HWND hNotifyWindow, DWORD id, int showDelay)
     if (IsModal)
         return; // during modal tooltip we don't accept this call
 
-    HWND hOldNotifyWindow = HNotifyWindow;
-    HNotifyWindow = hNotifyWindow;
-    DWORD oldLastID = LastID;
-    LastID = id;
-
-    // prevent unwanted tooltip display when switching to window
-    POINT currentPos;
-    GetCursorPos(&currentPos);
-    BOOL sameCursorPos = (currentPos.x == LastCursorPos.x && currentPos.y == LastCursorPos.y);
-    LastCursorPos = currentPos;
-
-    if (HNotifyWindow == NULL)
+    if (hNotifyWindow == NULL)
     {
+        HNotifyWindow = NULL;
+        LastID = 0;
         if (WaitingMode != ttmNone)
         {
             WaitingMode = ttmNone;
@@ -460,6 +452,23 @@ void CToolTip::SetCurrentToolTip(HWND hNotifyWindow, DWORD id, int showDelay)
         }
         return;
     }
+
+    // A mouse leave and the next window's mouse move can report the same
+    // screen position. Suppress stationary hover only when requested on activation.
+    POINT currentPos;
+    if (!GetCursorPos(&currentPos))
+        return;
+    const bool sameCursorPos = currentPos.x == LastCursorPos.x && currentPos.y == LastCursorPos.y;
+    if (sameCursorPos && (SuppressAtLastCursorPos || (hNotifyWindow == HNotifyWindow && id == LastID)))
+        return;
+    LastCursorPos = currentPos;
+    SuppressAtLastCursorPos = false;
+
+    HWND hOldNotifyWindow = HNotifyWindow;
+    HNotifyWindow = hNotifyWindow;
+    DWORD oldLastID = LastID;
+    LastID = id;
+
     if (hOldNotifyWindow != HNotifyWindow)
     {
         // window changed - kill timer and hide
@@ -470,9 +479,6 @@ void CToolTip::SetCurrentToolTip(HWND hNotifyWindow, DWORD id, int showDelay)
             Hide();
         }
     }
-
-    if (sameCursorPos)
-        return;
 
     if (HWindow != NULL || WaitingMode == ttmWaitingKill)
     {
@@ -511,6 +517,12 @@ void CToolTip::SetCurrentToolTip(HWND hNotifyWindow, DWORD id, int showDelay)
     }
 }
 
+void CToolTip::ClearCurrentToolTip(HWND owner)
+{
+    if (owner != NULL && HNotifyWindow == owner)
+        SetCurrentToolTip(NULL, 0, 0);
+}
+
 BOOL HasActiveParent(HWND hWindow)
 {
     CALL_STACK_MESSAGE_NONE
@@ -546,23 +558,20 @@ void CToolTip::OnTimer()
         POINT p;
         GetCursorPos(&p);
         HWND hWnd = WindowFromPoint(p);
-        if (hWnd == HNotifyWindow) // we must still be on the notify window
+        if (hWnd == HNotifyWindow && HasActiveParent(hWnd))
         {
-            if (HasActiveParent(hWnd)) // and its root must be active
+            if (Show(p.x, p.y, TRUE, FALSE, HNotifyWindow))
             {
-                if (Show(p.x, p.y, TRUE, FALSE, HNotifyWindow))
-                {
-                    // if we managed to display the text, start waiting for it to hide
-                    WaitingMode = ttmWaitingClose;
-                    MySetTimer(GetTime(FALSE));
-                    HideCounter = 0;
-                }
-                else
-                {
-                    // text was not provided - set up waiting for KILL
-                    WaitingMode = ttmWaitingKill;
-                    MySetTimer(TOOLTIP_KILLDELAY);
-                }
+                // if we managed to display the text, start waiting for it to hide
+                WaitingMode = ttmWaitingClose;
+                MySetTimer(GetTime(FALSE));
+                HideCounter = 0;
+            }
+            else
+            {
+                // text was not provided - set up waiting for KILL
+                WaitingMode = ttmWaitingKill;
+                MySetTimer(TOOLTIP_KILLDELAY);
             }
         }
         else

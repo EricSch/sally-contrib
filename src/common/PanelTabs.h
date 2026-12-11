@@ -156,14 +156,13 @@ TabValues Encode(const TabRecord& record);
 // [0, viewTemplateCount) and the sort type to [0, maxSortType]; the result is dormant.
 bool Decode(const TabValues& values, int viewTemplateCount, int maxSortType, TabRecord& record);
 
-// The tab strip's geometry: tab widths from their titles, shrinking to a minimum, then an overflow
-// button listing every tab while only a window of tabs around the active one stays visible.
+// Reserve the right edge for the tab list, then fit as many tabs as possible around the active tab.
 struct StripMetrics
 {
     int Available = 0;    // width of the strip
     int MinWidth = 60;    // narrowest tab
     int MaxWidth = 220;   // widest tab
-    int OverflowWidth = 20;
+    int ListButtonWidth = 20;
 };
 
 struct StripLayout
@@ -175,11 +174,11 @@ struct StripLayout
         int Right = 0;
     };
     std::vector<Slot> Slots; // one per tab
-    bool Overflow = false;   // some tabs are hidden; the overflow button lists all
-    int OverflowLeft = 0;    // position of the overflow button when Overflow
+    int ListButtonLeft = 0;
+    int ListButtonRight = 0;
 };
 
-// preferred: each tab's preferred width (title plus padding). The active tab is always visible.
+// preferred: each tab's preferred width (title plus padding). If a tab fits, the active tab is visible.
 StripLayout LayOutStrip(const std::vector<int>& preferred, std::size_t active, const StripMetrics& metrics);
 
 // Where a tab dragged to x would be dropped: the gap before the visible tab whose middle is right
@@ -190,7 +189,7 @@ enum class StripHitKind
 {
     None,
     Tab,
-    Overflow,
+    ListButton,
 };
 struct StripHit
 {

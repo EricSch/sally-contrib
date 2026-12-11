@@ -220,6 +220,7 @@ CTabWindow::CTabWindow(CFilesWindow* filesWindow) : CWindow(ooStatic)
     FilesWindow = filesWindow;
     HotIndex = PanelTabSet::npos;
     HotClose = FALSE;
+    HotTabList = FALSE;
     TrackingLeave = FALSE;
     LastEmptyClick = 0;
     LastEmptyPoint.x = LastEmptyPoint.y = -100;
@@ -276,7 +277,7 @@ void CTabWindow::Measure(HDC hDC, int width)
     metrics.Available = width;
     metrics.MinWidth = EnvFontCharHeight * 4;
     metrics.MaxWidth = EnvFontCharHeight * 16;
-    metrics.OverflowWidth = EnvFontCharHeight + 8;
+    metrics.ListButtonWidth = EnvFontCharHeight + 8;
     Layout = LayOutStrip(preferred, tabs.Active(), metrics);
 }
 
@@ -365,10 +366,12 @@ void CTabWindow::Paint(HDC hDC)
             FillSolid(dc, mark, GetSysColor(COLOR_HIGHLIGHT));
         }
     }
-    if (Layout.Overflow)
+    if (Layout.ListButtonLeft < Layout.ListButtonRight)
     {
-        RECT button = {Layout.OverflowLeft, 3, client.right, client.bottom};
-        FillSolid(dc, button, TabBackground(FALSE, activePanel, FALSE));
+        RECT button = {Layout.ListButtonLeft, 3, Layout.ListButtonRight, client.bottom};
+        FillSolid(dc, button, TabBackground(FALSE, activePanel, HotTabList));
+        RECT side = {button.left, button.top + 2, button.left + 1, button.bottom - 1};
+        FillSolid(dc, side, edge);
         SetTextColor(dc, TabText(FALSE, activePanel, FALSE));
         // a small down triangle, escaped: the sally target is not compiled with /utf-8
         DrawTextW(dc, L"\u25BE", 1, &button, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
@@ -496,6 +499,7 @@ void CTabWindow::ResetPointerState()
 {
     HotIndex = PanelTabSet::npos;
     HotClose = FALSE;
+    HotTabList = FALSE;
     TrackingLeave = FALSE;
     LastEmptyClick = 0;
     WheelDelta = 0;
@@ -546,42 +550,60 @@ void CTabWindow::OpenPendingDrops()
     }
 }
 
-void CTabWindow::ShowOverflowMenu()
+void CTabWindow::ShowTabList()
 {
-    CALL_STACK_MESSAGE1("CTabWindow::ShowOverflowMenu()");
-    PanelTabSet& tabs = FilesWindow->Tabs;
+    CALL_STACK_MESSAGE1("CTabWindow::ShowTabList()");
+    if (FilesWindow->SwitchingTab)
+        return;
+    FilesWindow->CaptureActiveTab();
+    const PanelTabSet& tabs = FilesWindow->Tabs;
+
     CMenuPopup menu;
-    MENU_ITEM_INFO mii;
+    MENU_ITEM_INFO mii = {};
     mii.Mask = MENU_MASK_TYPE | MENU_MASK_ID | MENU_MASK_STATE | MENU_MASK_STRING;
     mii.Type = MENU_TYPE_STRING;
-    std::vector<std::wstring> titles;
-    titles.reserve(tabs.Count());
+    std::vector<std::uint32_t> ids;
+    ids.reserve(tabs.Count());
     for (std::size_t i = 0; i < tabs.Count(); i++)
     {
-        std::wstring title = DisplayTitle(tabs.At(i));
+        const TabRecord& tab = tabs.At(i);
+        std::wstring label = FullLocation(tab);
+        if (label.empty())
+            label = DisplayTitle(tab);
+        else if (!tab.Title.empty() && tab.Title != label)
+            label = tab.Title + L"  (" + label + L")";
+
         std::wstring escaped;
-        for (wchar_t ch : title) // '&' would become an access key
+        for (wchar_t ch : label)
         {
-            if (ch == L'&')
+            if (ch == L'&') // literal ampersand, not a menu mnemonic
                 escaped += L'&';
-            escaped += ch;
+            escaped += ch == L'\t' || ch == L'\r' || ch == L'\n' ? L' ' : ch;
         }
-        titles.push_back(escaped);
-    }
-    for (std::size_t i = 0; i < tabs.Count(); i++)
-    {
-        mii.String = titles[i].data();
-        mii.ID = (DWORD)(i + 1);
+        ids.push_back(tab.Id);
+        mii.String = escaped.data();
+        mii.ID = static_cast<DWORD>(ids.size());
         mii.State = i == tabs.Active() ? MENU_STATE_CHECKED : 0;
-        menu.InsertItem(0xffffffff, TRUE, &mii);
+        if (!menu.InsertItem(0xffffffff, TRUE, &mii))
+            return;
     }
+
     RECT client;
     GetClientRect(HWindow, &client);
-    POINT pt = {Layout.OverflowLeft, client.bottom};
-    ClientToScreen(HWindow, &pt);
-    const int command = menu.Track(MENU_TRACK_RETURNCMD, pt.x, pt.y, HWindow, NULL);
-    if (command > 0)
-        FilesWindow->SwitchToTab((std::size_t)(command - 1));
+    RECT button = {Layout.ListButtonLeft, client.top, Layout.ListButtonRight, client.bottom};
+    MapWindowPoints(HWindow, HWND_DESKTOP, reinterpret_cast<POINT*>(&button), 2);
+    const int command = menu.Track(MENU_TRACK_RETURNCMD | MENU_TRACK_RIGHTALIGN | MENU_TRACK_VERTICAL,
+                                   button.right, button.bottom, HWindow, &button);
+    if (command > 0 && static_cast<std::size_t>(command) <= ids.size() &&
+        (MainWindow == NULL || !MainWindow->HasLockedUI()))
+    {
+        const std::uint32_t id = ids[command - 1];
+        if (tabs.IndexOf(id) == PanelTabSet::npos)
+            return;
+        if (MainWindow != NULL && MainWindow->GetActivePanel() != FilesWindow)
+            MainWindow->ChangePanel();
+        FilesWindow->SwitchToTab(tabs.IndexOf(id));
+    }
 }
 
 LRESULT
@@ -678,13 +700,18 @@ CTabWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
             POINT pt = {x, y};
             hotClose = PtInRect(&cross, pt);
         }
-        if (hot != HotIndex || hotClose != HotClose)
+        const BOOL hotTabList = hit.Kind == StripHitKind::ListButton;
+        if (hot != HotIndex || hotClose != HotClose || hotTabList != HotTabList)
         {
             HotIndex = hot;
             HotClose = hotClose;
-            SetCurrentToolTip(hot != PanelTabSet::npos ? HWindow : NULL, (DWORD)(hot + 1));
+            HotTabList = hotTabList;
             InvalidateRect(HWindow, NULL, FALSE);
         }
+        if (hot != PanelTabSet::npos && !(wParam & (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON)))
+            SetCurrentToolTip(HWindow, FilesWindow->Tabs.At(hot).Id);
+        else
+            ClearCurrentToolTip(HWindow);
         if (!TrackingLeave)
         {
             TRACKMOUSEEVENT tme = {sizeof(tme)};
@@ -698,11 +725,12 @@ CTabWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_MOUSELEAVE:
     {
         TrackingLeave = FALSE;
-        if (HotIndex != PanelTabSet::npos || HotClose)
+        ClearCurrentToolTip(HWindow);
+        if (HotIndex != PanelTabSet::npos || HotClose || HotTabList)
         {
             HotIndex = PanelTabSet::npos;
             HotClose = FALSE;
-            SetCurrentToolTip(NULL, 0);
+            HotTabList = FALSE;
             InvalidateRect(HWindow, NULL, FALSE);
         }
         break;
@@ -710,7 +738,7 @@ CTabWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     case WM_USER_TTGETTEXTW:
     {
-        const std::size_t index = (std::size_t)wParam - 1;
+        const std::size_t index = FilesWindow->Tabs.IndexOf(static_cast<std::uint32_t>(wParam));
         wchar_t* text = (wchar_t*)lParam;
         text[0] = 0;
         if (index < FilesWindow->Tabs.Count())
@@ -726,13 +754,20 @@ CTabWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
     {
+        ClearCurrentToolTip(HWindow);
         if (MainWindow != NULL && MainWindow->HasLockedUI())
             return 0; // a running script owns the panel (Automation's LockMainWindow)
-        if (MainWindow != NULL && MainWindow->GetActivePanel() != FilesWindow)
-            MainWindow->ChangePanel(); // clicking a tab works in the panel it belongs to
         const int x = (short)LOWORD(lParam);
         const int y = (short)HIWORD(lParam);
         const StripHit hit = HitTestStrip(Layout, x);
+        if (hit.Kind == StripHitKind::ListButton)
+        {
+            LastEmptyClick = 0;
+            ShowTabList();
+            return 0;
+        }
+        if (MainWindow != NULL && MainWindow->GetActivePanel() != FilesWindow)
+            MainWindow->ChangePanel(); // clicking a tab works in the panel it belongs to
         if (hit.Kind == StripHitKind::Tab && hit.Index < FilesWindow->Tabs.Count())
         {
             const RECT cross = CloseRect(hit.Index);
@@ -758,8 +793,6 @@ CTabWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
                 }
             }
         }
-        else if (hit.Kind == StripHitKind::Overflow)
-            ShowOverflowMenu();
         else
         {
             // a double click on empty strip space opens a new tab
@@ -832,6 +865,7 @@ CTabWindow::WindowProc(UINT uMsg, WPARAM wParam, LPARAM lParam)
     }
 
     case WM_DESTROY:
+        ClearCurrentToolTip(HWindow);
         if (DropTarget != NULL)
         {
             RevokeDragDrop(HWindow);

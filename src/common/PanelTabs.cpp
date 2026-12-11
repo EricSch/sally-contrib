@@ -317,6 +317,9 @@ StripLayout LayOutStrip(const std::vector<int>& preferred, std::size_t active, c
     layout.Slots.resize(count);
     if (count == 0 || metrics.Available <= 0)
         return layout;
+    layout.ListButtonRight = metrics.Available;
+    layout.ListButtonLeft = metrics.Available - std::clamp(metrics.ListButtonWidth, 1, metrics.Available);
+    const int room = layout.ListButtonLeft;
     if (active >= count)
         active = 0;
     const int minWidth = (std::max)(1, metrics.MinWidth);
@@ -330,28 +333,19 @@ StripLayout LayOutStrip(const std::vector<int>& preferred, std::size_t active, c
         total += widths[i];
     }
 
-    if (total > metrics.Available)
+    if (total > room)
     {
         // Shrink every tab evenly first; they keep at least MinWidth.
-        const int even = static_cast<int>(metrics.Available / static_cast<long long>(count));
+        const int even = static_cast<int>(room / static_cast<long long>(count));
         if (even >= minWidth)
         {
             for (int& width : widths)
                 width = (std::min)(width, even);
-            total = 0;
-            for (int width : widths)
-                total += width;
         }
         else
         {
-            // Not even the narrowest tabs fit: show a window of tabs around the active one and an
-            // overflow button that lists all of them.
-            layout.Overflow = true;
-            // A strip too narrow for even one tab keeps just the overflow button, inside the strip.
-            const int room = (std::max)(0, metrics.Available - metrics.OverflowWidth);
-            std::size_t visible = static_cast<std::size_t>(room / minWidth);
-            if (visible > count)
-                visible = count;
+            // Show the tabs around the active one. A very narrow strip can show just the list button.
+            const std::size_t visible = static_cast<std::size_t>(room / minWidth);
             std::size_t first = active + 1 > visible ? active + 1 - visible : 0;
             if (first + visible > count)
                 first = count - visible;
@@ -363,7 +357,6 @@ StripLayout LayOutStrip(const std::vector<int>& preferred, std::size_t active, c
                 x += minWidth;
                 layout.Slots[i].Right = x;
             }
-            layout.OverflowLeft = (std::max)(x, room);
             return layout;
         }
     }
@@ -407,8 +400,8 @@ StripHit HitTestStrip(const StripLayout& layout, int x)
             return hit;
         }
     }
-    if (layout.Overflow && x >= layout.OverflowLeft)
-        hit.Kind = StripHitKind::Overflow;
+    if (x >= layout.ListButtonLeft && x < layout.ListButtonRight)
+        hit.Kind = StripHitKind::ListButton;
     return hit;
 }
 

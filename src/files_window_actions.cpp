@@ -3492,6 +3492,14 @@ void CFilesWindow::RefreshListBox(int suggestedXOffset,
     CALL_STACK_MESSAGE6("CFilesWindow::RefreshListBox(%d, %d, %d, %d, %d)", suggestedXOffset,
                         suggestedTopIndex, suggestedFocusIndex, ensureFocusIndexVisible, wholeItemVisible);
 
+    if (DirectoryLine != NULL)
+    {
+        int dirs = Dirs->Count;
+        if (dirs > 0 && wcscmp(Dirs->At(0).Name, L"..") == 0)
+            --dirs;
+        DirectoryLine->SetListingCounts(Files->Count, dirs);
+    }
+
     //TRACE_I("refreshlist: begin");
 
     KillQuickRenameTimer(); // prevent a potential QuickRenameWindow opening

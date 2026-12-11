@@ -55,6 +55,7 @@ protected:
     DWORD HideCounter;
     DWORD HideCounterMax;
     POINT LastCursorPos;
+    bool SuppressAtLastCursorPos = false;
     BOOL IsModal;     // is our message loop currently running?
     BOOL ExitASAP;    // close as soon as possible and stop being modal
     UINT_PTR TimerID; // returned from SetTimer, needed for KillTimer
@@ -84,6 +85,7 @@ public:
     // if it is 0, the default delay is used
     // if it is -1, the timer is not started at all
     void SetCurrentToolTip(HWND hNotifyWindow, DWORD id, int showDelay);
+    void ClearCurrentToolTip(HWND owner);
 
     // suppresses tooltip display at current mouse coordinates
     // useful to call when activating a window that uses tooltips
